@@ -228,57 +228,140 @@ def truncate_utf8(text: str, max_bytes: int = 4800) -> str:
     return encoded[:max_bytes].decode("utf-8", errors="ignore")
 
 
-def auto_select_pages_for_pdf(pdf_bytes: bytes) -> dict[str, int]:
-    """Locally scan a PDF (zero AWS cost) and return the best distinct 1-indexed page per theme."""
+from collections import Counter
+
+ENDNOTE_START_RE = re.compile(
+    r"^(?:endnotes|disclaimer|forward-looking statements|certifications and recognitions)\b",
+    re.IGNORECASE,
+)
+CITATION_LINE_RE = re.compile(r"^\d{1,3}[\.\s]+(?:\"|https?://|[A-Z])")
+
+
+def build_clean_pdf_index(pdf_bytes: bytes) -> tuple[str, str, int]:
+    """Strip repeating nav headers/footers and endnotes locally ($0), returning TOC + page digest."""
     doc = pdfium.PdfDocument(pdf_bytes)
     total = len(doc)
-    pages: list[tuple[int, str]] = []
+    raw_pages: list[tuple[int, list[str]]] = []
+    line_doc_freq: Counter[str] = Counter()
+
     for idx in range(total):
         page = doc[idx]
         textpage = page.get_textpage()
         txt = textpage.get_text_bounded() or ""
         textpage.close()
         page.close()
-        pages.append((idx + 1, txt))
+
+        lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+        raw_pages.append((idx + 1, lines))
+        for unique_ln in set(lines):
+            if len(unique_ln) <= 140:
+                line_doc_freq[unique_ln] += 1
     doc.close()
 
-    def score_page(page_num: int, text: str, theme: str, keywords: list[str]) -> float:
-        if len(text.split()) < 120:
-            return -1.0
-        if SKIP_HEADER_RE.search(text[:350]):
-            return -1.0
-        lower = text.lower()
-        kw_score = sum(min(lower.count(kw), 5) * (2.0 if " " in kw else 1.0) for kw in keywords)
-        if kw_score == 0:
-            return 0.0
-        metric_bonus = min(len(METRIC_RE.findall(text)), 25) * 0.4
-        early_bonus = (
-            6.0
-            if ("Executive Summary" in theme and page_num <= max(12, int(total * 0.15)))
-            else 0.0
-        )
-        return kw_score + metric_bonus + early_bonus
+    # Any line appearing on >= 25% of pages (min 4) is a running header/footer/nav bar
+    repeat_thresh = max(4, int(total * 0.25))
+    boilerplate = {ln for ln, cnt in line_doc_freq.items() if cnt >= repeat_thresh}
 
-    selected: dict[str, int] = {}
-    used: set[int] = set()
-    for theme, keywords in SECTION_THEMES.items():
-        ranked = sorted(
-            (
-                (score_page(pnum, txt, theme, keywords), pnum)
-                for pnum, txt in pages
-                if pnum not in used
-            ),
-            reverse=True,
-        )
-        if ranked and ranked[0][0] > 0:
-            chosen = ranked[0][1]
-        else:
-            # Fallback if a PDF lacks an embedded text layer
-            chosen = next((p for p in range(1, total + 1) if p not in used), 1)
-        used.add(chosen)
-        selected[theme] = chosen
+    toc_chunks: list[str] = []
+    digest_lines: list[str] = []
 
-    return selected
+    for pnum, lines in raw_pages:
+        clean_lines = [ln for ln in lines if ln not in boilerplate]
+        if pnum in (2, 3):
+            toc_chunks.append(f"[Page {pnum}]\n" + "\n".join(clean_lines[:50]))
+
+        if not clean_lines or len(" ".join(clean_lines).split()) < 45:
+            continue
+
+        # Skip endnote/disclaimer pages automatically
+        head_block = "\n".join(clean_lines[:4])
+        if ENDNOTE_START_RE.search(head_block):
+            continue
+        citation_ratio = sum(1 for ln in clean_lines[:25] if CITATION_LINE_RE.match(ln)) / max(
+            1, min(len(clean_lines), 25)
+        )
+        if pnum > int(total * 0.75) and citation_ratio >= 0.25:
+            continue
+
+        snippet = " | ".join(clean_lines[:6])
+        snippet = re.sub(r"\s+", " ", snippet)[:110]
+        digest_lines.append(f"p.{pnum}: {snippet}")
+
+    toc_text = "\n\n".join(toc_chunks)[:3500]
+    digest_text = "\n".join(digest_lines)[:25000]
+    return toc_text, digest_text, total
+
+
+def bedrock_route_pages_for_pdf(provider: str, pdf_bytes: bytes) -> dict[str, dict] | None:
+    """Use Bedrock Nova Micro (~$0.0002) on the cleaned TOC + page digest to select 2 pages/theme."""
+    toc_text, digest_text, total_pages = build_clean_pdf_index(pdf_bytes)
+    router_model = "eu.amazon.nova-micro-v1:0"
+
+    prompt = f"""You are a sustainability research assistant indexing {provider}'s environmental sustainability report ({total_pages} pages total).
+
+Select the 2 BEST distinct 1-indexed PDF page numbers for EACH of the 4 themes below
+(ideally 1 narrative/strategy page + 1 quantitative metrics or data-table page):
+1. "Executive Summary & Goals" (CSO/executive overview + headline 2030/2040 goals & annual progress scorecard)
+2. "Carbon Footprint (Scope 1/2/3)" (Scope 1/2/3 GHG emissions narrative + multi-year emissions data table)
+3. "Data Center Energy, PUE & AI" (cloud/data center electricity, PUE, CFE/renewable procurement, AI compute efficiency)
+4. "Water Stewardship & Circularity" (data center water use/WUE/water-stress/replenishment + cloud hardware reuse/circularity/waste diversion)
+
+STRICT RULES:
+- NEVER pick cover pages, Table of Contents pages, Endnotes, Disclaimers, or unrelated HR/community/philanthropy pages.
+- Every page number MUST be an integer between 1 and {total_pages}.
+- Return ONLY valid JSON with this exact schema:
+{{
+  "Executive Summary & Goals": {{"pages": [<p1>, <p2>], "reason": "short 1-sentence reason"}},
+  "Carbon Footprint (Scope 1/2/3)": {{"pages": [<p1>, <p2>], "reason": "short 1-sentence reason"}},
+  "Data Center Energy, PUE & AI": {{"pages": [<p1>, <p2>], "reason": "short 1-sentence reason"}},
+  "Water Stewardship & Circularity": {{"pages": [<p1>, <p2>], "reason": "short 1-sentence reason"}}
+}}
+
+TABLE OF CONTENTS (Pages 2-3):
+{toc_text}
+
+CLEANED PAGE DIGEST (headers & endnotes removed):
+{digest_text}
+"""
+    resp = logged_aws_call(
+        service="bedrock-runtime",
+        operation="converse",
+        fn=clients["bedrock-runtime"].converse,
+        cost_fn=lambda r, kw: estimate_bedrock_cost(kw["modelId"], r.get("usage", {})),
+        modelId=router_model,
+        messages=[{"role": "user", "content": [{"text": prompt}]}],
+        inferenceConfig={"maxTokens": 500, "temperature": 0.0},
+    )
+    if not resp:
+        return None
+
+    raw_out = resp["output"]["message"]["content"][0]["text"]
+    try:
+        routed = extract_json_object(raw_out)
+        # Validate integers in range
+        cleaned: dict[str, dict] = {}
+        for theme in SECTION_THEMES:
+            item = routed.get(theme, {})
+            valid_pages = [
+                int(p) for p in item.get("pages", []) if isinstance(p, (int, float)) and 1 <= int(p) <= total_pages
+            ][:2]
+            cleaned[theme] = {
+                "pages": valid_pages or [1],
+                "reason": item.get("reason", ""),
+            }
+        return cleaned
+    except Exception as ex:
+        st.error(f"Bedrock page router returned invalid JSON ({ex}).")
+        return None
+
+
+def balanced_comprehend_excerpt(text: str, max_bytes: int = 4800) -> str:
+    """When combining multiple pages separated by '--- Page X ---', sample evenly from each page."""
+    chunks = [c.strip() for c in re.split(r"--- Page \d+ ---", text) if c.strip()]
+    if len(chunks) <= 1:
+        return truncate_utf8(text, max_bytes)
+    per_chunk = max_bytes // len(chunks)
+    return "\n\n".join(truncate_utf8(c, per_chunk - 10) for c in chunks)
 
 
 def render_pdf_page_to_image_bytes(pdf_bytes: bytes, page_number_1idx: int) -> bytes:
@@ -323,7 +406,7 @@ def run_textract_on_bytes(img_bytes: bytes) -> str | None:
 
 
 def run_comprehend_suite(text: str) -> dict | None:
-    safe_text = truncate_utf8(text, 4800)
+    safe_text = balanced_comprehend_excerpt(text, 4800)
     if len(safe_text.strip()) < 20:
         st.warning("Extracted text is too short for Comprehend analysis.")
         return None
@@ -416,7 +499,7 @@ Return ONLY valid JSON with this exact schema (no markdown, no extra text):
 
 Excerpt:
 \"\"\"
-{truncate_utf8(text, 9000)}
+{truncate_utf8(text, 16000)}
 \"\"\"
 """
     resp = logged_aws_call(
@@ -628,82 +711,110 @@ with tab_analyze:
         disabled=not bool(s3_bucket),
     )
 
-    st.markdown("### ⚡ Fast Mode: Auto-Find & Analyze All 4 Sections (Recommended)")
+    # --- REPLACED FAST MODE BLOCK STARTS HERE ---
+    st.markdown("### 🧭 Automated 2-Stage Pipeline: TOC-Guided Bedrock Router + Human Review")
     st.caption(
-        "Automatically finds the best page for Executive Summary, Carbon Footprint, "
-        "Data Center Energy/AI, and Water/Circularity locally ($0), then runs Textract, "
-        "Comprehend, Bedrock, and S3 on all 4 pages in one click (~$0.025 per PDF)."
+        "Stage 1 strips repeating navigation headers and endnotes locally ($0), then uses Bedrock Nova Micro (~$0.0002) "
+        "to propose the 2 best pages (narrative + data table) per theme. Review or edit below before running Textract/Comprehend/Bedrock."
     )
 
     if st.button(
-        f"⚡ Auto-Find & Run All 4 Sections for {provider}",
-        type="primary",
+        f"🧭 Step A: Auto-Detect Best 2 Pages/Theme for {provider}",
         disabled=uploaded_pdf is None,
     ):
-        pdf_bytes = uploaded_pdf.getvalue()
-        with st.spinner("Scanning PDF locally to pick the 4 best theme pages..."):
-            chosen_pages = auto_select_pages_for_pdf(pdf_bytes)
+        with st.spinner("Stripping repeating headers & routing pages with Bedrock Nova Micro..."):
+            routed = bedrock_route_pages_for_pdf(provider, uploaded_pdf.getvalue())
+        if routed:
+            st.session_state[f"routed_pages_{provider}"] = routed
+            st.success("Proposed pages ready! Review or adjust below, then click Step B.")
 
-        st.info(
-            "**Auto-selected pages:** "
-            + " | ".join(f"{theme}: **p. {pnum}**" for theme, pnum in chosen_pages.items())
-        )
-
-        progress = st.progress(0, text="Starting 4-section AWS pipeline...")
-        completed = []
-        themes_list = list(chosen_pages.items())
-
-        for idx, (section_topic, p_num) in enumerate(themes_list, start=1):
-            progress.progress(
-                (idx - 1) / len(themes_list),
-                text=f"[{idx}/{len(themes_list)}] {provider} — {section_topic} (Page {p_num})...",
-            )
+    routed_plan = st.session_state.get(f"routed_pages_{provider}")
+    if routed_plan:
+        edited_plan: dict[str, list[int]] = {}
+        for theme in SECTION_THEMES:
+            info = routed_plan.get(theme, {"pages": [1], "reason": ""})
+            default_str = ", ".join(str(p) for p in info["pages"])
+            c_left, c_right = st.columns([1, 2])
+            with c_left:
+                p_str = st.text_input(
+                    f"{theme}",
+                    value=default_str,
+                    key=f"edit_{provider}_{theme}",
+                )
+            with c_right:
+                st.caption(f"Bedrock rationale: {info.get('reason', '—')}")
             try:
-                img_bytes = render_pdf_page_to_image_bytes(pdf_bytes, p_num)
-            except ValueError as ve:
-                st.error(str(ve))
-                continue
+                edited_plan[theme] = [int(x.strip()) for x in p_str.split(",") if x.strip()]
+            except ValueError:
+                edited_plan[theme] = info["pages"]
 
-            extracted_text = run_textract_on_bytes(img_bytes)
-            if not extracted_text:
-                st.warning(f"Textract returned no text for page {p_num} ({section_topic}).")
-                continue
+        if st.button(
+            f"🚀 Step B: Run Full 4-Section Audit for {provider}",
+            type="primary",
+            disabled=uploaded_pdf is None,
+        ):
+            pdf_bytes = uploaded_pdf.getvalue()
+            progress = st.progress(0, text="Starting 4-section AWS pipeline...")
+            completed = []
+            themes_list = list(edited_plan.items())
 
-            rec = process_single_section(
-                provider=provider,
-                section_topic=section_topic,
-                extracted_text=extracted_text,
-                pages_label=str(p_num),
-                model_id=selected_model_id,
-                save_to_s3=save_to_s3,
-                s3_bucket=s3_bucket,
-                s3_prefix=s3_prefix,
-            )
-            if rec:
-                completed.append(rec)
+            for idx, (section_topic, page_nums) in enumerate(themes_list, start=1):
+                progress.progress(
+                    (idx - 1) / len(themes_list),
+                    text=f"[{idx}/{len(themes_list)}] {provider} — {section_topic} (Pages {page_nums})...",
+                )
+                page_texts = []
+                for p_num in page_nums:
+                    try:
+                        img_bytes = render_pdf_page_to_image_bytes(pdf_bytes, p_num)
+                    except ValueError as ve:
+                        st.error(str(ve))
+                        continue
+                    txt = run_textract_on_bytes(img_bytes)
+                    if txt:
+                        page_texts.append(f"--- Page {p_num} ---\n{txt}")
 
-        progress.progress(1.0, text="Batch complete!")
-        if completed:
-            st.success(
-                f"Finished **{len(completed)}/4** sections for **{provider}**! "
-                "Upload the next provider's PDF, or open **Tab 2** to compare."
-            )
-            summary_rows = [
-                {
-                    "Section": r["section"],
-                    "Page": r["pages"],
-                    "Sentiment": r["comprehend"]["sentiment"],
-                    "Positive (%)": round(r["comprehend"]["sentiment_scores"]["Positive"] * 100, 1),
-                    "Quant Density (/1K)": r["comprehend"]["quant_density_per_1k_words"],
-                    "Avg Rubric (/3)": round(
-                        sum(r["bedrock"].get("scores", {}).values())
-                        / max(1, len(r["bedrock"].get("scores", {}))),
-                        2,
-                    ),
-                }
-                for r in completed
-            ]
-            st.dataframe(pd.DataFrame(summary_rows), use_container_width=True)
+                extracted_text = "\n\n".join(page_texts)
+                if not extracted_text:
+                    st.warning(f"Textract returned no text for {section_topic} (pages {page_nums}).")
+                    continue
+
+                rec = process_single_section(
+                    provider=provider,
+                    section_topic=section_topic,
+                    extracted_text=extracted_text,
+                    pages_label=", ".join(str(p) for p in page_nums),
+                    model_id=selected_model_id,
+                    save_to_s3=save_to_s3,
+                    s3_bucket=s3_bucket,
+                    s3_prefix=s3_prefix,
+                )
+                if rec:
+                    completed.append(rec)
+
+            progress.progress(1.0, text="Batch complete!")
+            if completed:
+                st.success(
+                    f"Finished **{len(completed)}/4** curated sections for **{provider}**! "
+                    "Upload the next provider's PDF, or open **Tab 2** to compare."
+                )
+                summary_rows = [
+                    {
+                        "Section": r["section"],
+                        "Pages": r["pages"],
+                        "Sentiment": r["comprehend"]["sentiment"],
+                        "Positive (%)": round(r["comprehend"]["sentiment_scores"]["Positive"] * 100, 1),
+                        "Quant Density (/1K)": r["comprehend"]["quant_density_per_1k_words"],
+                        "Avg Rubric (/3)": round(
+                            sum(r["bedrock"].get("scores", {}).values())
+                            / max(1, len(r["bedrock"].get("scores", {}))),
+                            2,
+                        ),
+                    }
+                    for r in completed
+                ]
+                st.dataframe(pd.DataFrame(summary_rows), use_container_width=True)
+    # --- REPLACED FAST MODE BLOCK ENDS HERE ---
 
     st.divider()
     with st.expander("🛠️ Manual Mode: Run a Single Specific Page or Pasted Text"):

@@ -1,0 +1,731 @@
+[
+  {
+    "id": "amazon_executive_summary_goals",
+    "timestamp": "2026-12-21T19:05:42.359432+00:00",
+    "provider": "Amazon (AWS)",
+    "section": "Executive Summary & Goals",
+    "pages": "3, 5, 6",
+    "char_count": 15474,
+    "comprehend": {
+      "word_count": 736,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.30797186493873596,
+        "Negative": 0.001440125168301165,
+        "Neutral": 0.6500076651573181,
+        "Mixed": 0.04058029130101204
+      },
+      "quantity_entities": 36,
+      "date_entities": 19,
+      "org_entities": 7,
+      "quant_density_per_1k_words": 74.7,
+      "top_key_phrases": [
+        "our technology",
+        "Amazon",
+        "the risks",
+        "our deliveries",
+        "terms",
+        "scale",
+        "These things",
+        "our goal",
+        "our long-term vision",
+        "urban neighborhoods"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 2,
+        "ai_energy_pue": 0,
+        "water_disclosure": 3,
+        "circularity_waste": 2,
+        "commitment_measurability": 3,
+        "evidence_and_candor": 2
+      },
+      "commitments_found": [
+        "Reach net-zero carbon emissions across our global operations by 2040",
+        "Be water positive across data centers by 2030",
+        "Match 100% of the electricity consumed by our global operations with renewable energy by 2025"
+      ],
+      "evidence_cited": [
+        "65.28 MMTCO\u2082e, 69.55 MMTCO\u2082e, 80.85 MMTCO2e* for climate and energy goals",
+        "75% progress toward being water positive across data centers by 2030",
+        "52,700 electric delivery vans delivered 2.4 billion packages around the world"
+      ],
+      "gaps_or_limitations": [
+        "No specific metrics or baselines provided for AI energy efficiency (PUE)"
+      ],
+      "communication_style": "The commitments are framed as part of a long-term vision with specific targets and progress updates.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 3 ---\nOverview\nProgress\nAppendix\nIntroduction\nA Letter from Our Chief Sustainability Officer\nHow We Work\nGoals Summary\nAI for Sustainability\nAmazon's biggest breakthroughs often start with a bold,\nincrease our water usage efficiency across our data center\npackages and groceries using electric cargo bikes and other\nA Letter from\nlong-term vision. The path to get there is rarely clear (if it\nfootprint for many years already, and today our data\nzero-exhaust-emission vehicles, reducing noise and\nwere, the vision wouldn't be that bold and you could\ncenters are seven times more water-effici"
+  },
+  {
+    "id": "amazon_carbon_footprint_scope_1_2_3",
+    "timestamp": "2026-12-21T19:05:50.084830+00:00",
+    "provider": "Amazon (AWS)",
+    "section": "Carbon Footprint (Scope 1/2/3)",
+    "pages": "7, 46",
+    "char_count": 8867,
+    "comprehend": {
+      "word_count": 732,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.016058117151260376,
+        "Negative": 0.00017063376435544342,
+        "Neutral": 0.9835795760154724,
+        "Mixed": 0.00019174261251464486
+      },
+      "quantity_entities": 68,
+      "date_entities": 20,
+      "org_entities": 14,
+      "quant_density_per_1k_words": 120.2,
+      "top_key_phrases": [
+        "investment",
+        "2019",
+        "Our approach",
+        "our global operations",
+        "India",
+        "carbon-free energy",
+        "2040",
+        "other companies",
+        "nature-based solutions",
+        "our scale"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 3,
+        "ai_energy_pue": 0,
+        "water_disclosure": 0,
+        "circularity_waste": 0,
+        "commitment_measurability": 3,
+        "evidence_and_candor": 3
+      },
+      "commitments_found": [
+        "Match 100% of the electricity consumed by our global operations with renewable energy by 2025",
+        "Deploy 10,000 electric vehicles in India by 2025",
+        "Invest in wind and solar capacity equal to the energy use of all active Echo, Fire TV, and Ring devices worldwide by 2025",
+        "Achieve net-zero carbon emissions through decarbonization of our operations and supply chain by 2040"
+      ],
+      "evidence_cited": [
+        "100% renewable energy match by 2025",
+        "52.7K+ electric delivery vans deployed globally, up from 31,400 in 2024",
+        "12.7K+ electric delivery vehicles deployed in India, up from more than 10,000 in 2024",
+        "Carbon intensity decreased 38% since 2019, with a 16% increase in absolute emissions from 2024 to 2025"
+      ],
+      "gaps_or_limitations": [
+        "No detailed breakdown of Scope 1, 2, and 3 emissions for AWS specifically",
+        "No specific metrics or baselines for AI energy efficiency (PUE)"
+      ],
+      "communication_style": "The report provides specific goals and progress metrics, framed within a broader commitment to sustainability.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 7 ---\nOverview\nProgress\nAppendix\nClimate and Energy\nWater\nWaste and Circularity\nPackaging\nBiodiversity\nSustainable Shopping\nHuman Rights\nEmployee Experience\nHealth and Safety\nResponsible Supply Chain\nCommunities\nResponsible Business Practices\nin carbon-free energy, including solar, wind, nuclear,\nMatch 100% of the electricity\nClimate and\nand battery storage\nGoal\nconsumed by our global operations\nGoal\nAt least 100,000 electric delivery\nvans on the road by 2030, from\nScaling carbon neutralization to account for residual\nwith renewable energy by 2025\u2014\nRivian and other manufacturers\nfive "
+  },
+  {
+    "id": "amazon_data_center_energy_pue_ai",
+    "timestamp": "2026-12-21T19:05:59.027521+00:00",
+    "provider": "Amazon (AWS)",
+    "section": "Data Center Energy, PUE & AI",
+    "pages": "10, 11",
+    "char_count": 14871,
+    "comprehend": {
+      "word_count": 711,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.02535366080701351,
+        "Negative": 6.131337431725115e-05,
+        "Neutral": 0.9744139909744263,
+        "Mixed": 0.00017109783948399127
+      },
+      "quantity_entities": 23,
+      "date_entities": 13,
+      "org_entities": 24,
+      "quant_density_per_1k_words": 50.6,
+      "top_key_phrases": [
+        "2042",
+        "carbon-free nuclear power",
+        "the\ninitiative",
+        "part",
+        "this initiative",
+        "the program",
+        "a commitment",
+        "our existing nuclear energy",
+        "the deployment",
+        "a LEAF agreement"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 2,
+        "ai_energy_pue": 3,
+        "water_disclosure": 0,
+        "circularity_waste": 0,
+        "commitment_measurability": 2,
+        "evidence_and_candor": 2
+      },
+      "commitments_found": [
+        "Investing in carbon-free energy projects",
+        "Achieving a global PUE of 1.14",
+        "Scaling carbon-free energy to match electricity use by customers' devices"
+      ],
+      "evidence_cited": [
+        "Global PUE of 1.14 in 2025",
+        "131,000 GW-hours of carbon-free energy production annually",
+        "100% of electricity used by Echo, Fire TV, and Ring devices matched by 2025"
+      ],
+      "gaps_or_limitations": [
+        "Lack of detailed water usage disclosure",
+        "No specific metrics on waste and circularity",
+        "Limited information on setbacks or challenges faced"
+      ],
+      "communication_style": "The commitments are framed with a focus on measurable progress and specific achievements.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 10 ---\nOverview\nProgress\nAppendix\nClimate and Energy\nWater\nWaste and Circularity\nPackaging\nBiodiversity\nSustainable Shopping\nHuman Rights\nEmployee Experience\nHealth and Safety\nResponsible Supply Chain\nCommunities\nResponsible Business Practices\nbroaden availability of lower-carbon fuels, including for our\napplication hosted, and every workload processed runs on\nhigher resource utilization and energy efficiency than\nCarbon-free energy includes renewable energy\nsuppliers and others in our value chain.\nsome of the most efficient infrastructure in the world.\norganizations using their own h"
+  },
+  {
+    "id": "amazon_water_stewardship_circularity",
+    "timestamp": "2026-12-21T19:06:07.936781+00:00",
+    "provider": "Amazon (AWS)",
+    "section": "Water Stewardship & Circularity",
+    "pages": "15, 19",
+    "char_count": 12712,
+    "comprehend": {
+      "word_count": 708,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.013980288989841938,
+        "Negative": 0.0006005382747389376,
+        "Neutral": 0.9846987128257751,
+        "Mixed": 0.0007205188157968223
+      },
+      "quantity_entities": 28,
+      "date_entities": 15,
+      "org_entities": 14,
+      "quant_density_per_1k_words": 60.7,
+      "top_key_phrases": [
+        "this program",
+        "the first time",
+        "the heat",
+        "our global data",
+        "their own lives",
+        "RRL",
+        "ways",
+        "reduction",
+        "purchases",
+        "2020"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 0,
+        "ai_energy_pue": 0,
+        "water_disclosure": 3,
+        "circularity_waste": 3,
+        "commitment_measurability": 2,
+        "evidence_and_candor": 2
+      },
+      "commitments_found": [
+        "Commitment to preserve 6 billion liters of fresh water annually",
+        "Investment of $1 billion in public water infrastructure and treatment upgrades"
+      ],
+      "evidence_cited": [
+        "Reduction of global data center water use by 938 million liters in 2025",
+        "Installation of rainwater collection systems at 14 data centers in six countries"
+      ],
+      "gaps_or_limitations": [
+        "Lack of specific baselines for some metrics"
+      ],
+      "communication_style": "The report provides specific metrics and targets, but lacks detailed baselines and verification for some claims.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 15 ---\nOverview\nProgress\nAppendix\nClimate and Energy\nWater\nWaste and Circularity\nPackaging\nBiodiversity\nSustainable Shopping\nHuman Rights\nEmployee Experience\nHealth and Safety\nResponsible Supply Chain\nCommunities\nResponsible Business Practices\nIn 2025, 48% of our total water withdrawals for our\ntogether to exchange data quickly, which concentrates\nrepaired, preventing further water losses. Collectively, these\nacross six countries. Altogether, we expect these\nleased and owned data centers occurred in regions\nheat in ways that outside air alone cannot always address.\nand other efforts r"
+  },
+  {
+    "id": "google_executive_summary_goals",
+    "timestamp": "2026-12-21T19:12:18.127230+00:00",
+    "provider": "Google",
+    "section": "Executive Summary & Goals",
+    "pages": "4, 5, 8",
+    "char_count": 9531,
+    "comprehend": {
+      "word_count": 707,
+      "sentiment": "POSITIVE",
+      "sentiment_scores": {
+        "Positive": 0.5632417798042297,
+        "Negative": 0.004803659860044718,
+        "Neutral": 0.3741297125816345,
+        "Mixed": 0.057824861258268356
+      },
+      "quantity_entities": 43,
+      "date_entities": 11,
+      "org_entities": 9,
+      "quant_density_per_1k_words": 76.4,
+      "top_key_phrases": [
+        "our technology",
+        "our growth",
+        "our commitment",
+        "science",
+        "the years",
+        "efficiencies",
+        "local stakeholders",
+        "a significant milestone",
+        "the planet",
+        "our operations"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 2,
+        "ai_energy_pue": 3,
+        "water_disclosure": 2,
+        "circularity_waste": 0,
+        "commitment_measurability": 2,
+        "evidence_and_candor": 2
+      },
+      "commitments_found": [
+        "Net zero and 24/7 carbon-free energy by 2030",
+        "Reducing operational emissions by 2% year-over-year"
+      ],
+      "evidence_cited": [
+        "100% of electricity consumption matched with renewable energy purchases for the ninth consecutive year",
+        "Google's data centers operate with a 2025 fleet-wide average power usage effectiveness (PUE) of 1.09"
+      ],
+      "gaps_or_limitations": [
+        "Lack of specific details on setbacks or challenges faced in achieving goals"
+      ],
+      "communication_style": "The commitment is framed with a focus on progress and innovation while acknowledging the challenges ahead.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 4 ---\nExecutive summary\nA year of impact at scale\nmoonshot baseline. While our growth has widened the gap\nbetween our continued progress and our ambitions, our\nAt Google, we're deeply committed to responsibly managing\nmoonshots have energized our work, moving both Google and\nthe environmental footprint of our operations and unlocking\nglobal markets toward a cleaner, more reliable future than we\nthe power of Al for the planet. While the path to achieving our\nonce thought possible.\nclimate ambitions will not be linear-given our Al infrastructure\nThis isn't just about operating Google mo"
+  },
+  {
+    "id": "google_carbon_footprint_scope_1_2_3",
+    "timestamp": "2026-12-21T19:12:24.688579+00:00",
+    "provider": "Google",
+    "section": "Carbon Footprint (Scope 1/2/3)",
+    "pages": "70, 90",
+    "char_count": 8518,
+    "comprehend": {
+      "word_count": 665,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.006425545085221529,
+        "Negative": 9.518739534541965e-05,
+        "Neutral": 0.993412435054779,
+        "Mixed": 6.684508116450161e-05
+      },
+      "quantity_entities": 91,
+      "date_entities": 19,
+      "org_entities": 0,
+      "quant_density_per_1k_words": 165.4,
+      "top_key_phrases": [
+        "a measurable impact",
+        "The primary source",
+        "This growth",
+        "our operations",
+        "suppliers",
+        "2020",
+        "natural gas",
+        "our ambition-based carbon footprint",
+        "electrification",
+        "the limited application"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 3,
+        "ai_energy_pue": 0,
+        "water_disclosure": 0,
+        "circularity_waste": 0,
+        "commitment_measurability": 3,
+        "evidence_and_candor": 3
+      },
+      "commitments_found": [
+        "Reducing scope 1 emissions through electrification, refrigerant mitigation, and renewable fuel use",
+        "Decreasing scope 2 emissions by sourcing more clean energy",
+        "Transitioning supply chain to clean electricity by end of 2029"
+      ],
+      "evidence_cited": [
+        "Scope 1 emissions were approximately 86,100 tCO\u2082e in 2025",
+        "Scope 2 emissions were approximately 2.8 million tCO\u2082e in 2025",
+        "Scope 3 emissions were approximately 11.6 million tCO\u2082e in 2025"
+      ],
+      "gaps_or_limitations": [
+        "Scope 3 emissions data includes ambition-based methodology adjustments but lacks detailed breakdowns for all categories"
+      ],
+      "communication_style": "The report provides specific metrics and progress updates on emissions reductions.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 70 ---\nScope 1\nRefer to the Energy for our supply chain section to learn more\nThe primary sources of our scope 1 emissions are natural gas used for\nabout how we're partnering with suppliers on innovative clean\nbuilding heating, refrigerant leakage, and fuel used for backup generators\nenergy projects, providing tools for supply chain transformation,\nand company vehicles. In 2025, our scope 1 emissions were approximately\nand using new designs and materials to decarbonize data\n86,100 tCO\u2082e, representing less than 1% of our total 2025 carbon footprint.\ncenter construction.\nCompared to 202"
+  },
+  {
+    "id": "google_data_center_energy_pue_ai",
+    "timestamp": "2026-12-21T19:12:33.446749+00:00",
+    "provider": "Google",
+    "section": "Data Center Energy, PUE & AI",
+    "pages": "15, 19, 72",
+    "char_count": 12382,
+    "comprehend": {
+      "word_count": 701,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.4497808814048767,
+        "Negative": 0.0001468592236051336,
+        "Neutral": 0.5498137474060059,
+        "Mixed": 0.0002584886096883565
+      },
+      "quantity_entities": 26,
+      "date_entities": 16,
+      "org_entities": 4,
+      "quant_density_per_1k_words": 59.9,
+      "top_key_phrases": [
+        "our focus",
+        "2024",
+        "our strategies",
+        "our ultimate objective",
+        "the industry",
+        "the deployment",
+        "a first-of-its-kind study",
+        "our products",
+        "the rapid growth",
+        "physical infrastructure"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 2,
+        "ai_energy_pue": 3,
+        "water_disclosure": 0,
+        "circularity_waste": 0,
+        "commitment_measurability": 2,
+        "evidence_and_candor": 2
+      },
+      "commitments_found": [
+        "2025 fleet-wide average PUE of 1.09",
+        "Aim to run on 24/7 carbon-free energy on every grid where we operate by 2030"
+      ],
+      "evidence_cited": [
+        "2025 fleet-wide average PUE of 1.09",
+        "2025 global average of approximately 65% CFE across our data centers and offices"
+      ],
+      "gaps_or_limitations": [
+        "No specific metrics or baselines for water usage or waste management",
+        "No detailed breakdown of setbacks or challenges faced in achieving targets"
+      ],
+      "communication_style": "The report provides specific metrics and targets but lacks detailed breakdowns of setbacks and challenges.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 15 ---\nCustom-built infrastructure\nfirst Cloud TPU from 2018,43 and which delivers double the\nperformance-per-watt than our sixth-generation TPU Trillium\nand hardware\nfrom 2024. Most recently, our eighth-generation TPUs (TPU\nOur infrastructure enables us to power our own products\n8t, optimized for training, and TPU 8i, optimized for inference)\nand support the services we provide to our Google Cloud\ndeliver up to two times better performance-per-watt\ncustomers-allowing them to scale their workloads without\nover Ironwood.\u2074\u2074\nthe energy overhead of building and managing their own\nIn 2025,"
+  },
+  {
+    "id": "google_water_stewardship_circularity",
+    "timestamp": "2026-12-21T19:12:41.374633+00:00",
+    "provider": "Google",
+    "section": "Water Stewardship & Circularity",
+    "pages": "35, 40, 96",
+    "char_count": 8643,
+    "comprehend": {
+      "word_count": 746,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.054207250475883484,
+        "Negative": 0.00013525455142371356,
+        "Neutral": 0.9455267190933228,
+        "Mixed": 0.00013080323697067797
+      },
+      "quantity_entities": 47,
+      "date_entities": 14,
+      "org_entities": 2,
+      "quant_density_per_1k_words": 81.8,
+      "top_key_phrases": [
+        "technology",
+        "our operations",
+        "our commitment",
+        "our impact",
+        "The results",
+        "an opportunity",
+        "the world",
+        "the demand",
+        "care",
+        "this program"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 0,
+        "ai_energy_pue": 0,
+        "water_disclosure": 3,
+        "circularity_waste": 3,
+        "commitment_measurability": 2,
+        "evidence_and_candor": 2
+      },
+      "commitments_found": [
+        "Replenish more freshwater than we consume and support watershed health",
+        "Becoming a more circular Google by maximizing the reuse of finite resources"
+      ],
+      "evidence_cited": [
+        "10.9 billion gallons of water consumed in 2025",
+        "30% increase in site-managed waste diversion in 2025",
+        "7.5 million components harvested in 2025",
+        "88% waste diversion rate in 2025",
+        "78% water replenishment in 2025"
+      ],
+      "gaps_or_limitations": [
+        "No baseline year provided for water consumption and waste diversion metrics",
+        "No specific targets or years for achieving water replenishment goals"
+      ],
+      "communication_style": "The commitments are framed in aspirational terms with some quantitative evidence but lack specific targets and baselines.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 35 ---\nWater stewardship\n35\nCooling with care: Advancing water resilience in Oregon\n37\nReplenishment through innovation: Scaling technology for local water security\nWe understood early on that, as the demand for digital services\nhelps us minimize our impact on local water supplies from\ngrew, so too would the need for water to cool data centers.\nthe start.\nThe aggregate water consumption of data centers is actually\nLet's explore our data centers in The Dalles, Oregon, to\nfairly small-U.S. data centers use less than 1% of the water that\ndiscover how we're building sustainability into ou"
+  },
+  {
+    "id": "microsoft_executive_summary_goals",
+    "timestamp": "2026-12-21T19:17:45.803627+00:00",
+    "provider": "Microsoft",
+    "section": "Executive Summary & Goals",
+    "pages": "6, 8, 62",
+    "char_count": 9086,
+    "comprehend": {
+      "word_count": 681,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.09722195565700531,
+        "Negative": 0.0001898468763101846,
+        "Neutral": 0.9014120101928711,
+        "Mixed": 0.0011761432979255915
+      },
+      "quantity_entities": 6,
+      "date_entities": 8,
+      "org_entities": 3,
+      "quant_density_per_1k_words": 20.6,
+      "top_key_phrases": [
+        "communities",
+        "long-term impact",
+        "our operations",
+        "the addition",
+        "infrastructure",
+        "our portfolio",
+        "the impact",
+        "the problem",
+        "this\nabsence",
+        "the transition"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 2,
+        "ai_energy_pue": 0,
+        "water_disclosure": 2,
+        "circularity_waste": 2,
+        "commitment_measurability": 3,
+        "evidence_and_candor": 2
+      },
+      "commitments_found": [
+        "Become carbon negative by 2030",
+        "Become water positive by 2030",
+        "Become zero waste by 2030",
+        "Protect ecosystems by applying data and digital technologies"
+      ],
+      "evidence_cited": [
+        "Matching 100% of annual global electricity consumption with renewable energy",
+        "Replenishing more than 14.2 million cubic meters of water",
+        "Diverted 90.5% of construction and demolition waste from landfills and incinerators",
+        "Harvested more than 690 MW of power capacity within existing datacenters"
+      ],
+      "gaps_or_limitations": [
+        "Lack of specific metrics and baselines for some commitments",
+        "No mention of setbacks or challenges faced in achieving goals"
+      ],
+      "communication_style": "The commitments are framed as specific, measurable goals with a clear timeline.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 6 ---\nOverview Infrastructure Products Appendix\n2026 Environmental Sustainability Report\n6\nForeword continued\nProgress amid growth\nthat well-designed, targeted interventions can\nOur total emissions (Scopes 1, 2, and 3) increased\nOur results reflect both progress and pressure.\ndeliver measurable progress even as demand\n25% year over year, driven primarily by the expansion\nfor infrastructure continues to rise.\nAs we scale the physical infrastructure required to\nof our datacenter infrastructure and pausing our\n0.07%\npower the Al economy, our emissions are shaped\nIn FY25, we matched 100% "
+  },
+  {
+    "id": "microsoft_carbon_footprint_scope_1_2_3",
+    "timestamp": "2026-12-21T19:17:51.734736+00:00",
+    "provider": "Microsoft",
+    "section": "Carbon Footprint (Scope 1/2/3)",
+    "pages": "30, 54",
+    "char_count": 5726,
+    "comprehend": {
+      "word_count": 673,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.1862708032131195,
+        "Negative": 0.0007828649831935763,
+        "Neutral": 0.8120236396789551,
+        "Mixed": 0.0009227262926287949
+      },
+      "quantity_entities": 22,
+      "date_entities": 5,
+      "org_entities": 11,
+      "quant_density_per_1k_words": 40.1,
+      "top_key_phrases": [
+        "governments",
+        "Microsoft",
+        "the expansion",
+        "investments",
+        "the past year",
+        "a legislative initiative",
+        "our suppliers",
+        "Microsoft",
+        "stronger partnerships",
+        "this decision"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 2,
+        "ai_energy_pue": 0,
+        "water_disclosure": 0,
+        "circularity_waste": 0,
+        "commitment_measurability": 2,
+        "evidence_and_candor": 2
+      },
+      "commitments_found": [
+        "Engaging with governments and regulators to strengthen grid infrastructure",
+        "Advocating for grid expansion and optimization"
+      ],
+      "evidence_cited": [
+        "Scope 1 emissions: 20,290,000 metric tons CO2e",
+        "Scope 2 emissions: 13,772,000 metric tons CO2e"
+      ],
+      "gaps_or_limitations": [
+        "Scope 3 emissions are management's criteria values without detailed breakdowns",
+        "Lack of specific targets for Scope 3 emissions reduction"
+      ],
+      "communication_style": "The report provides specific metrics for Scope 1 and 2 emissions but frames Scope 3 emissions as a general area of focus without detailed targets.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 30 ---\nOverview Infrastructure Products Appendix\n2026 Environmental Sustainability Report\n30\nScaling energy solutions continued\nManaging energy and emissions\nOur total emissions (Scopes 1, 2, and 3)\nStrengthening grid infrastructure\nMicrosoft's emissions increased in FY25, reflecting rapid cloud growth and a deliberate\nincreased 25% year over year, driven primarily\nand resilience\nshift toward long-term carbon-free electricity investments that add new capacity to grids.\nby the expansion of our datacenter infrastructure\nMicrosoft continues to engage with governments\nand stopping our use"
+  },
+  {
+    "id": "microsoft_data_center_energy_pue_ai",
+    "timestamp": "2026-12-21T19:17:57.224731+00:00",
+    "provider": "Microsoft",
+    "section": "Data Center Energy, PUE & AI",
+    "pages": "22, 23",
+    "char_count": 5062,
+    "comprehend": {
+      "word_count": 701,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.025532705709338188,
+        "Negative": 7.825728243915364e-05,
+        "Neutral": 0.9743635058403015,
+        "Mixed": 2.5610326702008024e-05
+      },
+      "quantity_entities": 13,
+      "date_entities": 6,
+      "org_entities": 6,
+      "quant_density_per_1k_words": 27.1,
+      "top_key_phrases": [
+        "our infrastructure",
+        "2025",
+        "the end",
+        "a key part",
+        "new infrastructure",
+        "time",
+        "our operations",
+        "the end",
+        "the\nstage",
+        "the program"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 2,
+        "ai_energy_pue": 3,
+        "water_disclosure": 2,
+        "circularity_waste": 0,
+        "commitment_measurability": 2,
+        "evidence_and_candor": 2
+      },
+      "commitments_found": [
+        "Reducing reliance on fossil diesel by expanding the use of renewable diesel fuel",
+        "Matching 100% of annual electricity consumption with renewable energy",
+        "Improving energy efficiency across datacenters through power harvesting, low-power operating states, and hardware collaboration"
+      ],
+      "evidence_cited": [
+        "100% of annual electricity consumption matched with renewable energy as of FY25",
+        "Power harvested over 690 megawatts (MW)",
+        "Global average PUE of 1.17 in FY25",
+        "25% reduction in water usage effectiveness in owned datacenters since 2022"
+      ],
+      "gaps_or_limitations": [
+        "No specific metrics or targets for reducing fossil diesel usage beyond 2025",
+        "No detailed information on setbacks or challenges faced in achieving sustainability goals"
+      ],
+      "communication_style": "The commitments are framed as specific, measurable goals with some evidence of progress.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 22 ---\nOverview\nInfrastructure\nProducts\nAppendix\n2026 Environmental Sustainability Report\n22\nDatacenters continued\nEnergy\nWe are also reducing reliance on fossil diesel by\nHow we\nAdvancing energy markets\nexpanding the use of renewable diesel fuel (RD).\nThis includes increasing the use of hydrotreated\nMatching our datacenters' electricity usage with\nvegetable oil to roughly 60% of our datacenters in\noperate\nCFE is an important tool for reducing the emissions\nEurope\u2014including sites in Dublin and Amsterdam.\nassociated with our operations. As demand for\nAs of the end of 2025 we also use R"
+  },
+  {
+    "id": "microsoft_water_stewardship_circularity",
+    "timestamp": "2026-12-21T19:18:04.051914+00:00",
+    "provider": "Microsoft",
+    "section": "Water Stewardship & Circularity",
+    "pages": "24, 26",
+    "char_count": 6933,
+    "comprehend": {
+      "word_count": 671,
+      "sentiment": "NEUTRAL",
+      "sentiment_scores": {
+        "Positive": 0.19903871417045593,
+        "Negative": 0.0006422370788641274,
+        "Neutral": 0.8001720309257507,
+        "Mixed": 0.00014706484216731042
+      },
+      "quantity_entities": 28,
+      "date_entities": 5,
+      "org_entities": 7,
+      "quant_density_per_1k_words": 49.2,
+      "top_key_phrases": [
+        "the local community",
+        "our\ncomponents",
+        "the local utility",
+        "our standard\napproach",
+        "local priorities",
+        "water",
+        "our focus",
+        "an internal analysis",
+        "the second consecutive year",
+        "These efforts"
+      ]
+    },
+    "bedrock": {
+      "scores": {
+        "emissions_transparency": 0,
+        "ai_energy_pue": 0,
+        "water_disclosure": 3,
+        "circularity_waste": 3,
+        "commitment_measurability": 3,
+        "evidence_and_candor": 3
+      },
+      "commitments_found": [
+        "Reducing water use in datacenter operations",
+        "Improving water usage effectiveness (WUE)",
+        "Strengthening water replenishment locally",
+        "Improving circularity of cloud hardware",
+        "Reducing waste in datacenter operations"
+      ],
+      "evidence_cited": [
+        "Replenished over 14.2 million cubic meters (m\u00b3) of water",
+        "Improved WUE by 23% in Phoenix, Arizona datacenters",
+        "92% reuse and recycling rate for servers and components",
+        "Successfully recycled over 2,100 metric tons of UPS batteries globally"
+      ],
+      "gaps_or_limitations": [
+        "No mention of specific setbacks or challenges faced in achieving targets"
+      ],
+      "communication_style": "The commitments are framed with specific metrics, targets, and progress evidence.",
+      "model_id": "eu.amazon.nova-lite-v1:0"
+    },
+    "excerpt_preview": "--- Page 24 ---\nOverview\nInfrastructure\nProducts\nAppendix\n2026 Environmental Sustainability Report\n24\nDatacenters continued\nWater\nWe are also reducing reliance on fresh\nStrengthening water replenishment\nReplenished over 14.2 million cubic meters (m\u00b3)\nReducing water use in our datacenters\nwater by deploying alternative water sources\nReplenishing water and expanding access are\nof water, which, for the first time, surpassed our\nwhere feasible.\nReducing water use in datacenter operations is a\ncore pillars of our water positive commitment.\nglobal water withdrawals.\u00b9\u2076 While we're proud\nkey part of i"
+  }
+]
