@@ -1,0 +1,696 @@
+import hmac
+import io
+import json
+import math
+import os
+import re
+import time
+from datetime import datetime, timezone
+
+import altair as alt
+import boto3
+import pandas as pd
+import pypdfium2 as pdfium
+import streamlit as st
+from botocore.exceptions import ClientError
+
+# ---------------------------------------------------------------------------
+# 1. PAGE CONFIG & MANDATORY LOGIN GATE (B1: st.stop() before anything else)
+# ---------------------------------------------------------------------------
+st.set_page_config(
+    page_title="Cloud Sustainability Disclosure Auditor",
+    page_icon="🌿",
+    layout="wide",
+)
+
+
+def require_login() -> None:
+    expected_user = os.environ.get("APP_USERNAME", "")
+    expected_pass = os.environ.get("APP_PASSWORD", "")
+
+    if not expected_user or not expected_pass:
+        st.error(
+            "App credentials are not configured. Set `APP_USERNAME` and `APP_PASSWORD` "
+            "in `.env` (local) or Streamlit Cloud Secrets."
+        )
+        st.stop()
+
+    if st.session_state.get("authenticated", False):
+        return
+
+    st.title("🔐 Cloud Sustainability Disclosure Auditor")
+    st.caption("Sign in to access the AWS-powered environmental report analysis tool.")
+
+    with st.form("login_form"):
+        username = st.text_input("Username")
+        password = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Log in", type="primary")
+
+    if submitted:
+        user_ok = hmac.compare_digest(username, expected_user)
+        pass_ok = hmac.compare_digest(password, expected_pass)
+        if user_ok and pass_ok:
+            st.session_state["authenticated"] = True
+            st.rerun()
+        else:
+            st.error("Invalid username or password.")
+
+    st.stop()
+
+
+require_login()
+
+# ---------------------------------------------------------------------------
+# 2. CONSTANTS & AWS PRICING TABLE (C2, C5)
+# ---------------------------------------------------------------------------
+AWS_REGION = "eu-west-1"
+
+ALLOWED_BEDROCK_MODELS = {
+    "Amazon Nova Lite (recommended)": "eu.amazon.nova-lite-v1:0",
+    "Amazon Nova Micro (fastest/cheapest)": "eu.amazon.nova-micro-v1:0",
+    "Mistral Ministral 3 8B": "mistral.ministral-3-8b-instruct",
+    "Mistral Ministral 3 3B": "mistral.ministral-3-3b-instruct",
+}
+
+# Approximate eu-west-1 on-demand pricing (USD)
+PRICE_TABLE = {
+    "textract": {
+        "detect_document_text_per_page": 0.0015,
+    },
+    "comprehend": {
+        # $0.0001 per 100-character unit, minimum 3 units (300 chars) per request
+        "per_unit_100_chars": 0.0001,
+        "min_units": 3,
+    },
+    "bedrock-runtime": {
+        # USD per 1,000 tokens
+        "eu.amazon.nova-micro-v1:0": {"input_1k": 0.00004, "output_1k": 0.00016},
+        "eu.amazon.nova-lite-v1:0": {"input_1k": 0.000069, "output_1k": 0.000276},
+        "mistral.ministral-3-8b-instruct": {"input_1k": 0.00018, "output_1k": 0.00018},
+        "mistral.ministral-3-3b-instruct": {"input_1k": 0.00010, "output_1k": 0.00010},
+    },
+    "s3": {
+        "put_or_list_per_1k": 0.005,
+        "get_per_1k": 0.0004,
+    },
+}
+
+RUBRIC_DIMENSIONS = [
+    ("emissions_transparency", "Scope 1/2/3 Emissions Transparency"),
+    ("ai_energy_pue", "AI & Data Center Energy / PUE Disclosure"),
+    ("water_disclosure", "Water Usage & Water-Stress Disclosure"),
+    ("circularity_waste", "Hardware Circularity & E-Waste Disclosure"),
+    ("commitment_measurability", "Commitment Measurability (Baselines & Targets)"),
+    ("evidence_and_candor", "Evidence of Progress & Candor on Setbacks"),
+]
+
+# ---------------------------------------------------------------------------
+# 3. SESSION STATE & AWS CLIENTS (B2: no keys in code)
+# ---------------------------------------------------------------------------
+if "aws_logs" not in st.session_state:
+    st.session_state["aws_logs"] = []
+if "analysis_records" not in st.session_state:
+    st.session_state["analysis_records"] = []
+if "synthesis_text" not in st.session_state:
+    st.session_state["synthesis_text"] = ""
+
+
+@st.cache_resource
+def get_aws_clients():
+    # boto3 automatically reads AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY from env
+    return {
+        "s3": boto3.client("s3", region_name=AWS_REGION),
+        "textract": boto3.client("textract", region_name=AWS_REGION),
+        "comprehend": boto3.client("comprehend", region_name=AWS_REGION),
+        "bedrock-runtime": boto3.client("bedrock-runtime", region_name=AWS_REGION),
+    }
+
+
+clients = get_aws_clients()
+
+
+def estimate_comprehend_cost(text: str) -> float:
+    units = max(PRICE_TABLE["comprehend"]["min_units"], math.ceil(len(text) / 100))
+    return units * PRICE_TABLE["comprehend"]["per_unit_100_chars"]
+
+
+def estimate_bedrock_cost(model_id: str, usage: dict) -> float:
+    rates = PRICE_TABLE["bedrock-runtime"][model_id]
+    in_tok = usage.get("inputTokens", 0)
+    out_tok = usage.get("outputTokens", 0)
+    return (in_tok * rates["input_1k"] + out_tok * rates["output_1k"]) / 1000.0
+
+
+def logged_aws_call(service: str, operation: str, fn, cost_fn, **kwargs):
+    """Execute an AWS boto3 call, catch ClientError, and log metadata for 'Under the hood'."""
+    t0 = time.perf_counter()
+    timestamp = datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
+    try:
+        response = fn(**kwargs)
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        request_id = response.get("ResponseMetadata", {}).get("RequestId", "N/A")
+        est_cost = float(cost_fn(response, kwargs))
+
+        st.session_state["aws_logs"].append(
+            {
+                "Time": timestamp,
+                "Service": service,
+                "Operation": operation,
+                "Request ID": request_id,
+                "Latency (ms)": latency_ms,
+                "Est. Cost ($)": est_cost,
+                "Status": "OK",
+            }
+        )
+        return response
+    except ClientError as e:
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        err = e.response.get("Error", {})
+        err_code = err.get("Code", "UnknownClientError")
+        err_msg = err.get("Message", str(e))
+        req_id = e.response.get("ResponseMetadata", {}).get("RequestId", "N/A")
+
+        st.session_state["aws_logs"].append(
+            {
+                "Time": timestamp,
+                "Service": service,
+                "Operation": operation,
+                "Request ID": req_id,
+                "Latency (ms)": latency_ms,
+                "Est. Cost ($)": 0.0,
+                "Status": f"ERROR ({err_code})",
+            }
+        )
+        st.error(f"AWS `{service}.{operation}` failed — Error Code: **`{err_code}`**\n\n{err_msg}")
+        return None
+
+
+# ---------------------------------------------------------------------------
+# 4. HELPER FUNCTIONS (PDF -> PNG, TEXTRACT, COMPREHEND, BEDROCK, S3)
+# ---------------------------------------------------------------------------
+def truncate_utf8(text: str, max_bytes: int = 4800) -> str:
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def render_pdf_page_to_image_bytes(pdf_bytes: bytes, page_number_1idx: int) -> bytes:
+    """Render a 1-indexed PDF page to PNG/JPEG bytes (< 4.8 MB) for Textract sync API."""
+    doc = pdfium.PdfDocument(pdf_bytes)
+    if page_number_1idx < 1 or page_number_1idx > len(doc):
+        raise ValueError(f"Page {page_number_1idx} out of range (PDF has {len(doc)} pages).")
+
+    page = doc[page_number_1idx - 1]
+    for scale in (2.0, 1.5, 1.0):
+        pil_img = page.render(scale=scale).to_pil()
+        buf = io.BytesIO()
+        pil_img.save(buf, format="PNG")
+        data = buf.getvalue()
+        if len(data) <= 4_800_000:
+            return data
+
+    # Fallback to JPEG if PNG is unusually dense
+    buf = io.BytesIO()
+    pil_img.convert("RGB").save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
+def run_textract_on_bytes(img_bytes: bytes) -> str | None:
+    resp = logged_aws_call(
+        service="textract",
+        operation="detect_document_text",
+        fn=clients["textract"].detect_document_text,
+        cost_fn=lambda _r, _kw: PRICE_TABLE["textract"]["detect_document_text_per_page"],
+        Document={"Bytes": img_bytes},
+    )
+    if not resp:
+        return None
+    lines = [b["Text"] for b in resp.get("Blocks", []) if b.get("BlockType") == "LINE"]
+    return "\n".join(lines)
+
+
+def run_comprehend_suite(text: str) -> dict | None:
+    safe_text = truncate_utf8(text, 4800)
+    if len(safe_text.strip()) < 20:
+        st.warning("Extracted text is too short for Comprehend analysis.")
+        return None
+
+    sent = logged_aws_call(
+        service="comprehend",
+        operation="detect_sentiment",
+        fn=clients["comprehend"].detect_sentiment,
+        cost_fn=lambda _r, kw: estimate_comprehend_cost(kw["Text"]),
+        Text=safe_text,
+        LanguageCode="en",
+    )
+    ents = logged_aws_call(
+        service="comprehend",
+        operation="detect_entities",
+        fn=clients["comprehend"].detect_entities,
+        cost_fn=lambda _r, kw: estimate_comprehend_cost(kw["Text"]),
+        Text=safe_text,
+        LanguageCode="en",
+    )
+    phrases = logged_aws_call(
+        service="comprehend",
+        operation="detect_key_phrases",
+        fn=clients["comprehend"].detect_key_phrases,
+        cost_fn=lambda _r, kw: estimate_comprehend_cost(kw["Text"]),
+        Text=safe_text,
+        LanguageCode="en",
+    )
+    if not (sent and ents and phrases):
+        return None
+
+    word_count = max(1, len(safe_text.split()))
+    entity_list = ents.get("Entities", [])
+    qty_count = sum(1 for e in entity_list if e["Type"] == "QUANTITY")
+    date_count = sum(1 for e in entity_list if e["Type"] == "DATE")
+    org_count = sum(1 for e in entity_list if e["Type"] == "ORGANIZATION")
+
+    top_phrases = [
+        p["Text"]
+        for p in sorted(phrases.get("KeyPhrases", []), key=lambda x: x["Score"], reverse=True)[:10]
+    ]
+
+    return {
+        "word_count": word_count,
+        "sentiment": sent["Sentiment"],
+        "sentiment_scores": sent["SentimentScore"],
+        "quantity_entities": qty_count,
+        "date_entities": date_count,
+        "org_entities": org_count,
+        "quant_density_per_1k_words": round(((qty_count + date_count) / word_count) * 1000, 1),
+        "top_key_phrases": top_phrases,
+    }
+
+
+def extract_json_object(raw_text: str) -> dict:
+    cleaned = re.sub(r"```(?:json)?|```", "", raw_text).strip()
+    match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+    if not match:
+        raise ValueError("Model did not return a JSON object.")
+    return json.loads(match.group(0))
+
+
+def run_bedrock_rubric_audit(
+    provider: str, section_topic: str, text: str, model_id: str
+) -> dict | None:
+    prompt = f"""You are an environmental disclosure auditor evaluating cloud provider sustainability reports.
+
+Analyze the following excerpt from {provider}'s environmental sustainability report (Topic: {section_topic}).
+Score each dimension strictly from 0 to 3:
+- 0 = Not mentioned / absent
+- 1 = High-level aspirational statement only (no concrete numbers or baselines)
+- 2 = Quantitative disclosure or target, but partial scope or missing baseline/verification
+- 3 = Comprehensive, measurable disclosure with specific metrics, baselines/target years, and concrete progress evidence (including setbacks if applicable)
+
+Return ONLY valid JSON with this exact schema (no markdown, no extra text):
+{{
+  "scores": {{
+    "emissions_transparency": 0,
+    "ai_energy_pue": 0,
+    "water_disclosure": 0,
+    "circularity_waste": 0,
+    "commitment_measurability": 0,
+    "evidence_and_candor": 0
+  }},
+  "commitments_found": ["short bullet 1", "short bullet 2"],
+  "evidence_cited": ["concrete metric/fact 1", "concrete metric/fact 2"],
+  "gaps_or_limitations": ["missing detail or caveat 1"],
+  "communication_style": "One concise sentence describing how the commitment is framed."
+}}
+
+Excerpt:
+\"\"\"
+{truncate_utf8(text, 9000)}
+\"\"\"
+"""
+    resp = logged_aws_call(
+        service="bedrock-runtime",
+        operation="converse",
+        fn=clients["bedrock-runtime"].converse,
+        cost_fn=lambda r, kw: estimate_bedrock_cost(kw["modelId"], r.get("usage", {})),
+        modelId=model_id,
+        messages=[{"role": "user", "content": [{"text": prompt}]}],
+        inferenceConfig={"maxTokens": 900, "temperature": 0.1},
+    )
+    if not resp:
+        return None
+
+    raw_out = resp["output"]["message"]["content"][0]["text"]
+    try:
+        parsed = extract_json_object(raw_out)
+        parsed["model_id"] = model_id
+        return parsed
+    except Exception as ex:
+        st.warning(f"Could not parse strict JSON from `{model_id}` ({ex}). Showing raw output.")
+        return {"raw_output": raw_out, "scores": {}, "model_id": model_id}
+
+
+def run_bedrock_synthesis(records: list[dict], model_id: str) -> str | None:
+    compact = [
+        {
+            "provider": r["provider"],
+            "section": r["section"],
+            "sentiment": r["comprehend"]["sentiment"],
+            "positive_pct": round(r["comprehend"]["sentiment_scores"]["Positive"] * 100, 1),
+            "quant_density_per_1k_words": r["comprehend"]["quant_density_per_1k_words"],
+            "rubric_scores": r["bedrock"].get("scores", {}),
+            "gaps": r["bedrock"].get("gaps_or_limitations", []),
+        }
+        for r in records
+    ]
+    prompt = f"""You are writing the analytical findings for a research study on:
+Main Question: How consistently and comprehensively do major cloud providers disclose the environmental impacts of their infrastructure?
+Supporting Question: How do they communicate their environmental sustainability commitments, how measurable are these commitments, and what evidence do they provide about their progress?
+
+Based strictly on the structured AWS Comprehend and Bedrock audit data below, write a crisp 3-paragraph comparative synthesis contrasting Amazon, Google, and Microsoft on:
+1. Consistency and comprehensiveness of infrastructure impact disclosure
+2. Communication tone vs. quantitative measurability
+3. Progress evidence, AI-driven emissions candor, and disclosure gaps
+
+Data:
+{json.dumps(compact, indent=2)}
+"""
+    resp = logged_aws_call(
+        service="bedrock-runtime",
+        operation="converse",
+        fn=clients["bedrock-runtime"].converse,
+        cost_fn=lambda r, kw: estimate_bedrock_cost(kw["modelId"], r.get("usage", {})),
+        modelId=model_id,
+        messages=[{"role": "user", "content": [{"text": prompt}]}],
+        inferenceConfig={"maxTokens": 1000, "temperature": 0.2},
+    )
+    if not resp:
+        return None
+    return resp["output"]["message"]["content"][0]["text"]
+
+
+# ---------------------------------------------------------------------------
+# 5. SIDEBAR CONTROLS (S3 BUCKET, BEDROCK MODEL, LOGOUT)
+# ---------------------------------------------------------------------------
+with st.sidebar:
+    st.header("⚙️ Configuration")
+    model_label = st.selectbox("Bedrock Model (`eu-west-1`)", list(ALLOWED_BEDROCK_MODELS.keys()))
+    selected_model_id = ALLOWED_BEDROCK_MODELS[model_label]
+
+    st.divider()
+    st.subheader("Amazon S3 Storage")
+    if st.button("List my S3 buckets"):
+        b_resp = logged_aws_call(
+            service="s3",
+            operation="list_buckets",
+            fn=clients["s3"].list_buckets,
+            cost_fn=lambda _r, _kw: PRICE_TABLE["s3"]["put_or_list_per_1k"] / 1000.0,
+        )
+        if b_resp:
+            st.session_state["buckets"] = [b["Name"] for b in b_resp.get("Buckets", [])]
+
+    bucket_options = st.session_state.get("buckets", [])
+    s3_bucket = st.text_input(
+        "Target S3 Bucket Name",
+        value=bucket_options[0] if bucket_options else "",
+        placeholder="e.g., ceu-hw4-sustainability-yourname",
+    )
+    s3_prefix = st.text_input("S3 Key Prefix", value="hw4-sustainability/")
+
+    if s3_bucket and st.button("Load saved results from S3"):
+        list_resp = logged_aws_call(
+            service="s3",
+            operation="list_objects_v2",
+            fn=clients["s3"].list_objects_v2,
+            cost_fn=lambda _r, _kw: PRICE_TABLE["s3"]["put_or_list_per_1k"] / 1000.0,
+            Bucket=s3_bucket,
+            Prefix=s3_prefix,
+        )
+        if list_resp:
+            keys = [
+                obj["Key"]
+                for obj in list_resp.get("Contents", [])
+                if obj["Key"].endswith(".json")
+            ]
+            loaded = []
+            for k in keys:
+                obj_resp = logged_aws_call(
+                    service="s3",
+                    operation="get_object",
+                    fn=clients["s3"].get_object,
+                    cost_fn=lambda _r, _kw: PRICE_TABLE["s3"]["get_per_1k"] / 1000.0,
+                    Bucket=s3_bucket,
+                    Key=k,
+                )
+                if obj_resp:
+                    loaded.append(json.loads(obj_resp["Body"].read().decode("utf-8")))
+            if loaded:
+                st.session_state["analysis_records"] = loaded
+                st.success(f"Loaded {len(loaded)} analysis records from S3.")
+            else:
+                st.info("No JSON analysis files found under that prefix.")
+
+    st.divider()
+    if st.button("Log out"):
+        st.session_state["authenticated"] = False
+        st.rerun()
+
+# ---------------------------------------------------------------------------
+# 6. MAIN INTERFACE
+# ---------------------------------------------------------------------------
+st.title("🌿 Cloud Provider Environmental Disclosure Auditor")
+st.markdown(
+    "**Research Question:** *How consistently and comprehensively do major cloud providers "
+    "disclose the environmental impacts of their infrastructure?*  \n"
+    "**Supporting Question:** *How do they communicate their environmental sustainability "
+    "commitments, how measurable are these commitments, and what evidence do they provide "
+    "about their progress?*"
+)
+
+tab_analyze, tab_compare, tab_hood = st.tabs(
+    ["📄 1. Extract & Analyze Report Pages", "📊 2. Cross-Provider Comparison", "🔧 3. Under the Hood (AWS Logs)"]
+)
+
+# ---- TAB 1: INGEST & ANALYZE ----
+with tab_analyze:
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        provider = st.selectbox("Cloud Provider", ["Amazon (AWS)", "Google", "Microsoft"])
+    with col2:
+        section_topic = st.selectbox(
+            "Report Section / Theme",
+            [
+                "Executive Summary & Goals",
+                "Carbon Footprint (Scope 1/2/3)",
+                "Data Center Energy, PUE & AI",
+                "Water Stewardship & Circularity",
+            ],
+        )
+    with col3:
+        page_numbers_str = st.text_input(
+            "PDF Page(s) to Extract (1-indexed, comma-separated)",
+            value="1",
+            help="Tip: Pick 1–2 specific pages per section to stay well under $5.",
+        )
+
+    uploaded_pdf = st.file_uploader(
+        "Upload Provider Sustainability Report PDF (or paste text below)",
+        type=["pdf"],
+    )
+    manual_text = st.text_area(
+        "Optional: Paste excerpt text directly (skips Textract if no PDF uploaded)",
+        height=120,
+    )
+
+    save_to_s3 = st.checkbox(
+        "Save extracted text & JSON audit result to S3",
+        value=bool(s3_bucket),
+        disabled=not bool(s3_bucket),
+    )
+
+    if st.button("🚀 Run AWS Analysis Pipeline", type="primary"):
+        extracted_text = ""
+
+        # Step 1: Textract OCR on selected PDF page(s)
+        if uploaded_pdf is not None:
+            pdf_bytes = uploaded_pdf.read()
+            try:
+                pages = [int(p.strip()) for p in page_numbers_str.split(",") if p.strip()]
+            except ValueError:
+                st.error("Please enter valid comma-separated page numbers (e.g. `4, 5`).")
+                st.stop()
+
+            page_texts = []
+            for p_num in pages:
+                with st.spinner(f"Rendering page {p_num} and running Amazon Textract..."):
+                    try:
+                        img_bytes = render_pdf_page_to_image_bytes(pdf_bytes, p_num)
+                    except ValueError as ve:
+                        st.error(str(ve))
+                        continue
+                    txt = run_textract_on_bytes(img_bytes)
+                    if txt:
+                        page_texts.append(f"--- Page {p_num} ---\n{txt}")
+            extracted_text = "\n\n".join(page_texts)
+        else:
+            extracted_text = manual_text.strip()
+
+        if not extracted_text:
+            st.warning("No text extracted. Upload a PDF or paste text.")
+        else:
+            # Step 2: Amazon Comprehend (3 calls: sentiment, entities, key phrases)
+            with st.spinner("Running Amazon Comprehend (sentiment, entities, key phrases)..."):
+                comp_result = run_comprehend_suite(extracted_text)
+
+            # Step 3: Amazon Bedrock (1 call: structured 0-3 disclosure audit)
+            with st.spinner(f"Running Amazon Bedrock audit ({selected_model_id})..."):
+                bedrock_result = run_bedrock_rubric_audit(
+                    provider, section_topic, extracted_text, selected_model_id
+                )
+
+            if comp_result and bedrock_result:
+                record = {
+                    "id": f"{provider.split()[0].lower()}_{re.sub(r'[^a-z0-9]+', '_', section_topic.lower()).strip('_')}",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "provider": provider,
+                    "section": section_topic,
+                    "pages": page_numbers_str if uploaded_pdf else "manual",
+                    "char_count": len(extracted_text),
+                    "comprehend": comp_result,
+                    "bedrock": bedrock_result,
+                    "excerpt_preview": extracted_text[:600],
+                }
+                # Replace existing record with same provider+section if re-run
+                st.session_state["analysis_records"] = [
+                    r for r in st.session_state["analysis_records"] if r["id"] != record["id"]
+                ] + [record]
+
+                # Step 4: Amazon S3 persistence
+                if save_to_s3 and s3_bucket:
+                    key = f"{s3_prefix.rstrip('/')}/{record['id']}.json"
+                    logged_aws_call(
+                        service="s3",
+                        operation="put_object",
+                        fn=clients["s3"].put_object,
+                        cost_fn=lambda _r, _kw: PRICE_TABLE["s3"]["put_or_list_per_1k"] / 1000.0,
+                        Bucket=s3_bucket,
+                        Key=key,
+                        Body=json.dumps(record, indent=2).encode("utf-8"),
+                        ContentType="application/json",
+                    )
+
+                st.success(f"Completed analysis for **{provider} — {section_topic}**!")
+
+                c1, c2, c3, c4 = st.columns(4)
+                c1.metric("Comprehend Tone", comp_result["sentiment"])
+                c2.metric("Positive Score", f"{comp_result['sentiment_scores']['Positive']:.1%}")
+                c3.metric("Quant Density / 1K Words", comp_result["quant_density_per_1k_words"])
+                scores = bedrock_result.get("scores", {})
+                avg_score = sum(scores.values()) / len(scores) if scores else 0
+                c4.metric("Avg Rubric Score (/3)", f"{avg_score:.2f}")
+
+                with st.expander("View Structured Bedrock Audit & Extracted Text", expanded=True):
+                    st.json(bedrock_result)
+                    st.text_area("Extracted Text Preview", extracted_text[:2500], height=180)
+
+# ---- TAB 2: CROSS-PROVIDER COMPARISON ----
+with tab_compare:
+    records = st.session_state["analysis_records"]
+    if not records:
+        st.info("Analyze at least one report page (or load saved results from S3) to view comparisons.")
+    else:
+        rows = []
+        for r in records:
+            sc = r["bedrock"].get("scores", {})
+            row = {
+                "Provider": r["provider"],
+                "Section": r["section"],
+                "Sentiment": r["comprehend"]["sentiment"],
+                "Positive (%)": round(r["comprehend"]["sentiment_scores"]["Positive"] * 100, 1),
+                "Neutral (%)": round(r["comprehend"]["sentiment_scores"]["Neutral"] * 100, 1),
+                "Quant Density (/1K words)": r["comprehend"]["quant_density_per_1k_words"],
+                "Quantity Entities": r["comprehend"]["quantity_entities"],
+                "Date Entities": r["comprehend"]["date_entities"],
+            }
+            for key, label in RUBRIC_DIMENSIONS:
+                row[label] = sc.get(key, 0)
+            rows.append(row)
+
+        df = pd.DataFrame(rows)
+        st.subheader("Structured Audit Results Table")
+        st.dataframe(df, use_container_width=True)
+
+        # Quick interactive Altair chart inside the app
+        dim_labels = [label for _, label in RUBRIC_DIMENSIONS]
+        melted = df.groupby("Provider")[dim_labels].mean().reset_index().melt(
+            id_vars="Provider", var_name="Dimension", value_name="Avg Score (0-3)"
+        )
+        chart = (
+            alt.Chart(melted)
+            .mark_bar()
+            .encode(
+                x=alt.X("Dimension:N", sort=dim_labels, axis=alt.Axis(labelAngle=-25)),
+                y=alt.Y("Avg Score (0-3):Q", scale=alt.Scale(domain=[0, 3])),
+                color="Provider:N",
+                xOffset="Provider:N",
+                tooltip=["Provider", "Dimension", alt.Tooltip("Avg Score (0-3):Q", format=".2f")],
+            )
+            .properties(height=360, title="Average Disclosure Rubric Score by Provider")
+        )
+        st.altair_chart(chart, use_container_width=True)
+
+        col_btn1, col_btn2 = st.columns(2)
+        with col_btn1:
+            if st.button("🧠 Generate Cross-Provider Synthesis (Bedrock)"):
+                with st.spinner("Synthesizing cross-provider findings..."):
+                    syn = run_bedrock_synthesis(records, selected_model_id)
+                    if syn:
+                        st.session_state["synthesis_text"] = syn
+        with col_btn2:
+            st.download_button(
+                label="⬇️ Download analysis_results.json (for generate_charts.py)",
+                data=json.dumps(records, indent=2),
+                file_name="analysis_results.json",
+                mime="application/json",
+            )
+
+        if st.session_state["synthesis_text"]:
+            st.subheader("Bedrock Comparative Synthesis")
+            st.markdown(st.session_state["synthesis_text"])
+
+# ---- TAB 3: UNDER THE HOOD PANEL (C4, C5) ----
+with tab_hood:
+    st.subheader("🔧 Under the Hood — Live AWS API Call Log")
+    logs = st.session_state["aws_logs"]
+    if not logs:
+        st.info("No AWS calls made in this session yet.")
+    else:
+        log_df = pd.DataFrame(logs)
+        ok_df = log_df[log_df["Status"] == "OK"]
+        total_cost = log_df["Est. Cost ($)"].sum()
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Total Successful Calls", f"{len(ok_df)} / 30 target")
+        m2.metric("Services Used", ok_df["Service"].nunique())
+        m3.metric("Avg Latency", f"{ok_df['Latency (ms)'].mean():.0f} ms" if len(ok_df) else "—")
+        m4.metric("Est. Session Cost", f"${total_cost:.5f}")
+
+        st.markdown("**Successful Calls per Service** (assignment target: ≥ 5 per service):")
+        svc_counts = (
+            ok_df.groupby("Service")
+            .agg(Calls=("Operation", "count"), Est_Cost_USD=("Est. Cost ($)", "sum"))
+            .reset_index()
+        )
+        st.dataframe(svc_counts, use_container_width=True)
+
+        st.markdown("**Every AWS Call (Service, Operation, Request ID, Latency, Estimated Cost):**")
+        st.dataframe(
+            log_df.style.format({"Est. Cost ($)": "${:.6f}", "Latency (ms)": "{:.1f}"}),
+            use_container_width=True,
+        )
+
+        st.download_button(
+            "⬇️ Download AWS Call Log CSV (for README ## Costs)",
+            data=log_df.to_csv(index=False),
+            file_name="aws_call_log.csv",
+            mime="text/csv",
+        )
