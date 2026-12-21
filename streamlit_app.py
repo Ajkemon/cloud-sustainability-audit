@@ -61,7 +61,7 @@ def require_login() -> None:
 require_login()
 
 # ---------------------------------------------------------------------------
-# 2. CONSTANTS & AWS PRICING TABLE (C2, C5)
+# 2. CONSTANTS, THEME KEYWORDS & AWS PRICING TABLE (C2, C5)
 # ---------------------------------------------------------------------------
 AWS_REGION = "eu-west-1"
 
@@ -94,6 +94,39 @@ PRICE_TABLE = {
         "get_per_1k": 0.0004,
     },
 }
+
+SECTION_THEMES = {
+    "Executive Summary & Goals": [
+        "executive summary", "at a glance", "highlights", "net-zero", "net zero",
+        "carbon negative", "water positive", "zero waste", "our goals", "targets",
+        "2030", "2040", "progress", "commitment", "climate pledge",
+    ],
+    "Carbon Footprint (Scope 1/2/3)": [
+        "scope 1", "scope 2", "scope 3", "market-based", "location-based",
+        "co2e", "mtco2", "tco2", "greenhouse gas", "ghg", "carbon footprint",
+        "total emissions", "value chain", "emissions",
+    ],
+    "Data Center Energy, PUE & AI": [
+        "pue", "power usage effectiveness", "data center", "data centers",
+        "carbon-free energy", "renewable energy", "clean energy", "electricity",
+        "artificial intelligence", "ai workload", "ai infrastructure", "grid",
+        "mwh", "gwh", "twh", "megawatt", "gigawatt",
+    ],
+    "Water Stewardship & Circularity": [
+        "water", "wue", "water usage effectiveness", "water positive",
+        "replenish", "watershed", "water-stressed", "circular", "circularity",
+        "e-waste", "zero waste", "hardware", "reuse", "recycl",
+    ],
+}
+
+METRIC_RE = re.compile(
+    r"\b\d+(?:\.\d+)?%|\b20[2-5]\d\b|\b(?:mtco2e?|tco2e?|co2e|mwh|gwh|twh|pue|wue|gallons?|liters?|metric tons?)\b",
+    re.IGNORECASE,
+)
+SKIP_HEADER_RE = re.compile(
+    r"table of contents|glossary|forward-looking statements|independent assurance|appendix",
+    re.IGNORECASE,
+)
 
 RUBRIC_DIMENSIONS = [
     ("emissions_transparency", "Scope 1/2/3 Emissions Transparency"),
@@ -186,7 +219,7 @@ def logged_aws_call(service: str, operation: str, fn, cost_fn, **kwargs):
 
 
 # ---------------------------------------------------------------------------
-# 4. HELPER FUNCTIONS (PDF -> PNG, TEXTRACT, COMPREHEND, BEDROCK, S3)
+# 4. HELPER FUNCTIONS (AUTO PAGE FINDER, PDF -> PNG, AWS PIPELINE)
 # ---------------------------------------------------------------------------
 def truncate_utf8(text: str, max_bytes: int = 4800) -> str:
     encoded = text.encode("utf-8")
@@ -195,24 +228,83 @@ def truncate_utf8(text: str, max_bytes: int = 4800) -> str:
     return encoded[:max_bytes].decode("utf-8", errors="ignore")
 
 
+def auto_select_pages_for_pdf(pdf_bytes: bytes) -> dict[str, int]:
+    """Locally scan a PDF (zero AWS cost) and return the best distinct 1-indexed page per theme."""
+    doc = pdfium.PdfDocument(pdf_bytes)
+    total = len(doc)
+    pages: list[tuple[int, str]] = []
+    for idx in range(total):
+        page = doc[idx]
+        textpage = page.get_textpage()
+        txt = textpage.get_text_bounded() or ""
+        textpage.close()
+        page.close()
+        pages.append((idx + 1, txt))
+    doc.close()
+
+    def score_page(page_num: int, text: str, theme: str, keywords: list[str]) -> float:
+        if len(text.split()) < 120:
+            return -1.0
+        if SKIP_HEADER_RE.search(text[:350]):
+            return -1.0
+        lower = text.lower()
+        kw_score = sum(min(lower.count(kw), 5) * (2.0 if " " in kw else 1.0) for kw in keywords)
+        if kw_score == 0:
+            return 0.0
+        metric_bonus = min(len(METRIC_RE.findall(text)), 25) * 0.4
+        early_bonus = (
+            6.0
+            if ("Executive Summary" in theme and page_num <= max(12, int(total * 0.15)))
+            else 0.0
+        )
+        return kw_score + metric_bonus + early_bonus
+
+    selected: dict[str, int] = {}
+    used: set[int] = set()
+    for theme, keywords in SECTION_THEMES.items():
+        ranked = sorted(
+            (
+                (score_page(pnum, txt, theme, keywords), pnum)
+                for pnum, txt in pages
+                if pnum not in used
+            ),
+            reverse=True,
+        )
+        if ranked and ranked[0][0] > 0:
+            chosen = ranked[0][1]
+        else:
+            # Fallback if a PDF lacks an embedded text layer
+            chosen = next((p for p in range(1, total + 1) if p not in used), 1)
+        used.add(chosen)
+        selected[theme] = chosen
+
+    return selected
+
+
 def render_pdf_page_to_image_bytes(pdf_bytes: bytes, page_number_1idx: int) -> bytes:
     """Render a 1-indexed PDF page to PNG/JPEG bytes (< 4.8 MB) for Textract sync API."""
     doc = pdfium.PdfDocument(pdf_bytes)
     if page_number_1idx < 1 or page_number_1idx > len(doc):
+        doc.close()
         raise ValueError(f"Page {page_number_1idx} out of range (PDF has {len(doc)} pages).")
 
     page = doc[page_number_1idx - 1]
+    pil_img = None
     for scale in (2.0, 1.5, 1.0):
         pil_img = page.render(scale=scale).to_pil()
         buf = io.BytesIO()
         pil_img.save(buf, format="PNG")
         data = buf.getvalue()
         if len(data) <= 4_800_000:
+            page.close()
+            doc.close()
             return data
 
     # Fallback to JPEG if PNG is unusually dense
     buf = io.BytesIO()
     pil_img.convert("RGB").save(buf, format="JPEG", quality=85)
+    page.close()
+    doc.close()
     return buf.getvalue()
 
 
@@ -388,6 +480,57 @@ Data:
     return resp["output"]["message"]["content"][0]["text"]
 
 
+def process_single_section(
+    provider: str,
+    section_topic: str,
+    extracted_text: str,
+    pages_label: str,
+    model_id: str,
+    save_to_s3: bool,
+    s3_bucket: str,
+    s3_prefix: str,
+) -> dict | None:
+    """Run Comprehend, Bedrock, and optional S3 save for one section and store in session state."""
+    comp_result = run_comprehend_suite(extracted_text)
+    if not comp_result:
+        return None
+
+    bedrock_result = run_bedrock_rubric_audit(provider, section_topic, extracted_text, model_id)
+    if not bedrock_result:
+        return None
+
+    record = {
+        "id": f"{provider.split()[0].lower()}_{re.sub(r'[^a-z0-9]+', '_', section_topic.lower()).strip('_')}",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "provider": provider,
+        "section": section_topic,
+        "pages": pages_label,
+        "char_count": len(extracted_text),
+        "comprehend": comp_result,
+        "bedrock": bedrock_result,
+        "excerpt_preview": extracted_text[:600],
+    }
+
+    st.session_state["analysis_records"] = [
+        r for r in st.session_state["analysis_records"] if r["id"] != record["id"]
+    ] + [record]
+
+    if save_to_s3 and s3_bucket:
+        key = f"{s3_prefix.rstrip('/')}/{record['id']}.json"
+        logged_aws_call(
+            service="s3",
+            operation="put_object",
+            fn=clients["s3"].put_object,
+            cost_fn=lambda _r, _kw: PRICE_TABLE["s3"]["put_or_list_per_1k"] / 1000.0,
+            Bucket=s3_bucket,
+            Key=key,
+            Body=json.dumps(record, indent=2).encode("utf-8"),
+            ContentType="application/json",
+        )
+
+    return record
+
+
 # ---------------------------------------------------------------------------
 # 5. SIDEBAR CONTROLS (S3 BUCKET, BEDROCK MODEL, LOGOUT)
 # ---------------------------------------------------------------------------
@@ -472,131 +615,160 @@ tab_analyze, tab_compare, tab_hood = st.tabs(
 
 # ---- TAB 1: INGEST & ANALYZE ----
 with tab_analyze:
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        provider = st.selectbox("Cloud Provider", ["Amazon (AWS)", "Google", "Microsoft"])
-    with col2:
-        section_topic = st.selectbox(
-            "Report Section / Theme",
-            [
-                "Executive Summary & Goals",
-                "Carbon Footprint (Scope 1/2/3)",
-                "Data Center Energy, PUE & AI",
-                "Water Stewardship & Circularity",
-            ],
-        )
-    with col3:
-        page_numbers_str = st.text_input(
-            "PDF Page(s) to Extract (1-indexed, comma-separated)",
-            value="1",
-            help="Tip: Pick 1–2 specific pages per section to stay well under $5.",
-        )
+    provider = st.selectbox("1. Select Cloud Provider", ["Amazon (AWS)", "Google", "Microsoft"])
 
     uploaded_pdf = st.file_uploader(
-        "Upload Provider Sustainability Report PDF (or paste text below)",
+        "2. Upload Provider Sustainability Report PDF",
         type=["pdf"],
-    )
-    manual_text = st.text_area(
-        "Optional: Paste excerpt text directly (skips Textract if no PDF uploaded)",
-        height=120,
     )
 
     save_to_s3 = st.checkbox(
-        "Save extracted text & JSON audit result to S3",
+        "Save extracted text & JSON audit results to S3",
         value=bool(s3_bucket),
         disabled=not bool(s3_bucket),
     )
 
-    if st.button("🚀 Run AWS Analysis Pipeline", type="primary"):
-        extracted_text = ""
+    st.markdown("### ⚡ Fast Mode: Auto-Find & Analyze All 4 Sections (Recommended)")
+    st.caption(
+        "Automatically finds the best page for Executive Summary, Carbon Footprint, "
+        "Data Center Energy/AI, and Water/Circularity locally ($0), then runs Textract, "
+        "Comprehend, Bedrock, and S3 on all 4 pages in one click (~$0.025 per PDF)."
+    )
 
-        # Step 1: Textract OCR on selected PDF page(s)
-        if uploaded_pdf is not None:
-            pdf_bytes = uploaded_pdf.read()
+    if st.button(
+        f"⚡ Auto-Find & Run All 4 Sections for {provider}",
+        type="primary",
+        disabled=uploaded_pdf is None,
+    ):
+        pdf_bytes = uploaded_pdf.getvalue()
+        with st.spinner("Scanning PDF locally to pick the 4 best theme pages..."):
+            chosen_pages = auto_select_pages_for_pdf(pdf_bytes)
+
+        st.info(
+            "**Auto-selected pages:** "
+            + " | ".join(f"{theme}: **p. {pnum}**" for theme, pnum in chosen_pages.items())
+        )
+
+        progress = st.progress(0, text="Starting 4-section AWS pipeline...")
+        completed = []
+        themes_list = list(chosen_pages.items())
+
+        for idx, (section_topic, p_num) in enumerate(themes_list, start=1):
+            progress.progress(
+                (idx - 1) / len(themes_list),
+                text=f"[{idx}/{len(themes_list)}] {provider} — {section_topic} (Page {p_num})...",
+            )
             try:
-                pages = [int(p.strip()) for p in page_numbers_str.split(",") if p.strip()]
-            except ValueError:
-                st.error("Please enter valid comma-separated page numbers (e.g. `4, 5`).")
-                st.stop()
+                img_bytes = render_pdf_page_to_image_bytes(pdf_bytes, p_num)
+            except ValueError as ve:
+                st.error(str(ve))
+                continue
 
-            page_texts = []
-            for p_num in pages:
-                with st.spinner(f"Rendering page {p_num} and running Amazon Textract..."):
-                    try:
-                        img_bytes = render_pdf_page_to_image_bytes(pdf_bytes, p_num)
-                    except ValueError as ve:
-                        st.error(str(ve))
-                        continue
-                    txt = run_textract_on_bytes(img_bytes)
-                    if txt:
-                        page_texts.append(f"--- Page {p_num} ---\n{txt}")
-            extracted_text = "\n\n".join(page_texts)
-        else:
-            extracted_text = manual_text.strip()
+            extracted_text = run_textract_on_bytes(img_bytes)
+            if not extracted_text:
+                st.warning(f"Textract returned no text for page {p_num} ({section_topic}).")
+                continue
 
-        if not extracted_text:
-            st.warning("No text extracted. Upload a PDF or paste text.")
-        else:
-            # Step 2: Amazon Comprehend (3 calls: sentiment, entities, key phrases)
-            with st.spinner("Running Amazon Comprehend (sentiment, entities, key phrases)..."):
-                comp_result = run_comprehend_suite(extracted_text)
+            rec = process_single_section(
+                provider=provider,
+                section_topic=section_topic,
+                extracted_text=extracted_text,
+                pages_label=str(p_num),
+                model_id=selected_model_id,
+                save_to_s3=save_to_s3,
+                s3_bucket=s3_bucket,
+                s3_prefix=s3_prefix,
+            )
+            if rec:
+                completed.append(rec)
 
-            # Step 3: Amazon Bedrock (1 call: structured 0-3 disclosure audit)
-            with st.spinner(f"Running Amazon Bedrock audit ({selected_model_id})..."):
-                bedrock_result = run_bedrock_rubric_audit(
-                    provider, section_topic, extracted_text, selected_model_id
-                )
-
-            if comp_result and bedrock_result:
-                record = {
-                    "id": f"{provider.split()[0].lower()}_{re.sub(r'[^a-z0-9]+', '_', section_topic.lower()).strip('_')}",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "provider": provider,
-                    "section": section_topic,
-                    "pages": page_numbers_str if uploaded_pdf else "manual",
-                    "char_count": len(extracted_text),
-                    "comprehend": comp_result,
-                    "bedrock": bedrock_result,
-                    "excerpt_preview": extracted_text[:600],
+        progress.progress(1.0, text="Batch complete!")
+        if completed:
+            st.success(
+                f"Finished **{len(completed)}/4** sections for **{provider}**! "
+                "Upload the next provider's PDF, or open **Tab 2** to compare."
+            )
+            summary_rows = [
+                {
+                    "Section": r["section"],
+                    "Page": r["pages"],
+                    "Sentiment": r["comprehend"]["sentiment"],
+                    "Positive (%)": round(r["comprehend"]["sentiment_scores"]["Positive"] * 100, 1),
+                    "Quant Density (/1K)": r["comprehend"]["quant_density_per_1k_words"],
+                    "Avg Rubric (/3)": round(
+                        sum(r["bedrock"].get("scores", {}).values())
+                        / max(1, len(r["bedrock"].get("scores", {}))),
+                        2,
+                    ),
                 }
-                # Replace existing record with same provider+section if re-run
-                st.session_state["analysis_records"] = [
-                    r for r in st.session_state["analysis_records"] if r["id"] != record["id"]
-                ] + [record]
+                for r in completed
+            ]
+            st.dataframe(pd.DataFrame(summary_rows), use_container_width=True)
 
-                # Step 4: Amazon S3 persistence
-                if save_to_s3 and s3_bucket:
-                    key = f"{s3_prefix.rstrip('/')}/{record['id']}.json"
-                    logged_aws_call(
-                        service="s3",
-                        operation="put_object",
-                        fn=clients["s3"].put_object,
-                        cost_fn=lambda _r, _kw: PRICE_TABLE["s3"]["put_or_list_per_1k"] / 1000.0,
-                        Bucket=s3_bucket,
-                        Key=key,
-                        Body=json.dumps(record, indent=2).encode("utf-8"),
-                        ContentType="application/json",
+    st.divider()
+    with st.expander("🛠️ Manual Mode: Run a Single Specific Page or Pasted Text"):
+        col1, col2 = st.columns(2)
+        with col1:
+            section_topic = st.selectbox("Report Section / Theme", list(SECTION_THEMES.keys()))
+        with col2:
+            page_numbers_str = st.text_input(
+                "PDF Page(s) to Extract (1-indexed, comma-separated)",
+                value="1",
+            )
+
+        manual_text = st.text_area(
+            "Optional: Paste excerpt text directly (skips Textract if no PDF uploaded)",
+            height=110,
+        )
+
+        if st.button("🚀 Run Single Section Pipeline"):
+            extracted_text = ""
+            if uploaded_pdf is not None:
+                pdf_bytes = uploaded_pdf.getvalue()
+                try:
+                    pages = [int(p.strip()) for p in page_numbers_str.split(",") if p.strip()]
+                except ValueError:
+                    st.error("Please enter valid comma-separated page numbers (e.g. `4, 5`).")
+                    st.stop()
+
+                page_texts = []
+                for p_num in pages:
+                    with st.spinner(f"Rendering page {p_num} and running Amazon Textract..."):
+                        try:
+                            img_bytes = render_pdf_page_to_image_bytes(pdf_bytes, p_num)
+                        except ValueError as ve:
+                            st.error(str(ve))
+                            continue
+                        txt = run_textract_on_bytes(img_bytes)
+                        if txt:
+                            page_texts.append(f"--- Page {p_num} ---\n{txt}")
+                extracted_text = "\n\n".join(page_texts)
+            else:
+                extracted_text = manual_text.strip()
+
+            if not extracted_text:
+                st.warning("No text extracted. Upload a PDF or paste text.")
+            else:
+                with st.spinner("Running Comprehend & Bedrock..."):
+                    rec = process_single_section(
+                        provider=provider,
+                        section_topic=section_topic,
+                        extracted_text=extracted_text,
+                        pages_label=page_numbers_str if uploaded_pdf else "manual",
+                        model_id=selected_model_id,
+                        save_to_s3=save_to_s3,
+                        s3_bucket=s3_bucket,
+                        s3_prefix=s3_prefix,
                     )
-
-                st.success(f"Completed analysis for **{provider} — {section_topic}**!")
-
-                c1, c2, c3, c4 = st.columns(4)
-                c1.metric("Comprehend Tone", comp_result["sentiment"])
-                c2.metric("Positive Score", f"{comp_result['sentiment_scores']['Positive']:.1%}")
-                c3.metric("Quant Density / 1K Words", comp_result["quant_density_per_1k_words"])
-                scores = bedrock_result.get("scores", {})
-                avg_score = sum(scores.values()) / len(scores) if scores else 0
-                c4.metric("Avg Rubric Score (/3)", f"{avg_score:.2f}")
-
-                with st.expander("View Structured Bedrock Audit & Extracted Text", expanded=True):
-                    st.json(bedrock_result)
-                    st.text_area("Extracted Text Preview", extracted_text[:2500], height=180)
+                if rec:
+                    st.success(f"Completed analysis for **{provider} — {section_topic}**!")
+                    st.json(rec["bedrock"])
 
 # ---- TAB 2: CROSS-PROVIDER COMPARISON ----
 with tab_compare:
     records = st.session_state["analysis_records"]
     if not records:
-        st.info("Analyze at least one report page (or load saved results from S3) to view comparisons.")
+        st.info("Analyze at least one report (or load saved results from S3) to view comparisons.")
     else:
         rows = []
         for r in records:
@@ -604,6 +776,7 @@ with tab_compare:
             row = {
                 "Provider": r["provider"],
                 "Section": r["section"],
+                "Page": r.get("pages", ""),
                 "Sentiment": r["comprehend"]["sentiment"],
                 "Positive (%)": round(r["comprehend"]["sentiment_scores"]["Positive"] * 100, 1),
                 "Neutral (%)": round(r["comprehend"]["sentiment_scores"]["Neutral"] * 100, 1),
@@ -619,10 +792,12 @@ with tab_compare:
         st.subheader("Structured Audit Results Table")
         st.dataframe(df, use_container_width=True)
 
-        # Quick interactive Altair chart inside the app
         dim_labels = [label for _, label in RUBRIC_DIMENSIONS]
-        melted = df.groupby("Provider")[dim_labels].mean().reset_index().melt(
-            id_vars="Provider", var_name="Dimension", value_name="Avg Score (0-3)"
+        melted = (
+            df.groupby("Provider")[dim_labels]
+            .mean()
+            .reset_index()
+            .melt(id_vars="Provider", var_name="Dimension", value_name="Avg Score (0-3)")
         )
         chart = (
             alt.Chart(melted)
