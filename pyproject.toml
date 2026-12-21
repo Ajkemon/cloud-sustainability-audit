@@ -1,0 +1,15 @@
+[project]
+name = "cloud-sustainability-audit"
+version = "0.1.0"
+description = "AWS-powered comparative audit of Amazon, Google, and Microsoft environmental sustainability reports."
+requires-python = ">=3.13"
+dependencies = [
+    "streamlit>=1.41.0",
+    "boto3>=1.35.0",
+    "pandas>=2.2.0",
+    "altair>=5.4.0",
+    "pypdfium2>=4.30.0",
+    "pillow>=10.4.0",
+    "matplotlib>=3.9.0",
+    "seaborn>=0.13.0",
+]
