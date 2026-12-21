@@ -5,7 +5,7 @@
 - **Azhar Serik** — Amazon Comprehend (sentiment, entity density, key phrases) & Amazon Bedrock (TOC-guided page routing, structured rubric audit & comparative synthesis)
 
 ## App
-Live Streamlit Community Cloud app: [https://your-app-name.streamlit.app](https://your-app-name.streamlit.app)
+Live Streamlit Community Cloud app: [https://cloud-sustainability-audit-eaanuqfmekrfd2ttbpmkov.streamlit.app/](https://cloud-sustainability-audit-eaanuqfmekrfd2ttbpmkov.streamlit.app/)
 
 *(Login credentials are submitted separately via Moodle and are never stored in this repository.)*
 
