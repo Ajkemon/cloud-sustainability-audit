@@ -97,3 +97,10 @@ All AWS API calls ran in `eu-west-1` and were tracked automatically in the app's
 - **Initial Setup & Connectivity Testing Buffer** (login checks, IAM/S3 verification, error-handling tests): **~$0.0500**
 - **Final Production Run Cost (`data/aws_call_log.csv`, 93 calls):** **$0.2204**
 - **Total Estimated Cumulative AWS Spend (Development + All Runs, 167+ calls):** **~$0.45** *(well under the $5.00 budget)*
+
+## AI Disclosure
+
+Generative artificial intelligence (GenAI) was used in this work. I, the author, have reviewed and edited the content as needed and take full responsibility for the content, claims, and references. An overview of the use of GenAI is provided below.
+
+- I used [Google Gemini](https://gemini.google.com/) to assist with writing, debugging, and refining the Python code (`streamlit_app.py` and `generate_charts.py`), troubleshooting AWS/Streamlit deployment steps, and editing the structure and clarity of this `README.md` (as permitted by the Homework 4 instructions). I tested the application locally and on Streamlit Community Cloud, verified the extracted data and page selections against the source PDFs, and edited the final text and code myself.
+- I used **Amazon Bedrock** (`eu.amazon.nova-micro-v1:0` and `eu.amazon.nova-lite-v1:0`) programmatically via `boto3` as part of the project's core AWS analysis pipeline (TOC-guided page routing, 0–3 rubric scoring, and comparative synthesis), as documented in `## Method` and logged in `data/aws_call_log.csv`.
