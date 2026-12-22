@@ -8,6 +8,8 @@ Live Streamlit Community Cloud app: [https://cloud-sustainability-audit.streamli
 
 *(Login credentials are submitted separately via Moodle and are never stored in this repository.)*
 
+**Quick start (no PDF upload needed):** After logging in, click **Load saved results from S3** in the left sidebar (pre-filled with bucket `azhuzhan-research` and prefix `hw4-sustainability/`) to load all 12 audited sections into **Tab 2** and the full AWS call log into **Tab 3**. From there, you can also run a live **Bedrock** synthesis in Tab 2, or test **Tab 1** with any sustainability PDF or pasted text.
+
 ## Problem
 Amazon, Google, and Microsoft are building out data centers for AI and cloud computing at the same time they have committed to net-zero, carbon-negative, and water-positive targets. Because their reports vary widely in scope and format, it is hard to tell how transparently they report that footprint or how much real progress backs up their claims.
 
