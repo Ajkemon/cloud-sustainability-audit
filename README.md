@@ -1,27 +1,26 @@
 # Cloud Provider Environmental Disclosure Audit (AWS-Powered Streamlit App)
 
 ## Team
-- **Aruzhan Oshakbayeva** — Amazon Textract (PDF page OCR extraction) & Amazon S3 (artifact storage and retrieval)
-- **Azhar Serik** — Amazon Comprehend (sentiment, entity density, key phrases) & Amazon Bedrock (TOC-guided page routing, structured rubric audit & comparative synthesis)
+- **Azhar Serik** — Amazon Textract (PDF page OCR extraction), Amazon S3 (artifact storage and retrieval), Amazon Comprehend (sentiment, entity density, key phrases) & Amazon Bedrock (TOC-guided page routing, structured rubric audit & comparative synthesis)
 
 ## App
-Live Streamlit Community Cloud app: [https://cloud-sustainability-audit-eaanuqfmekrfd2ttbpmkov.streamlit.app/](https://cloud-sustainability-audit-eaanuqfmekrfd2ttbpmkov.streamlit.app/)
+Live Streamlit Community Cloud app: [https://cloud-sustainability-audit.streamlit.app/](https://cloud-sustainability-audit.streamlit.app/)
 
 *(Login credentials are submitted separately via Moodle and are never stored in this repository.)*
 
 ## Problem
-Hyperscale cloud providers (Amazon/AWS, Google, and Microsoft) are rapidly expanding AI and data-center infrastructure while pledging ambitious climate goals (net-zero, carbon-negative, and water-positive targets).
+Amazon, Google, and Microsoft are building out data centers for AI and cloud computing at the same time they have committed to net-zero, carbon-negative, and water-positive targets. Because their reports vary widely in scope and format, it is hard to tell how transparently they report that footprint or how much real progress backs up their claims.
 
 - **Primary Research Question:** How consistently and comprehensively do major cloud providers disclose the environmental impacts of their infrastructure?
 - **Supporting Question:** How do they communicate their environmental sustainability commitments, how measurable are these commitments, and what evidence do they provide about their progress?
 
 ## Data
-We analyzed the flagship official environmental sustainability reports covering FY2025 performance across all three hyperscalers:
+I analyzed the flagship official environmental sustainability reports covering FY2025 performance across all three hyperscalers:
 - **Amazon**: [2025 Amazon Sustainability Report (PDF)](https://sustainability.aboutamazon.com/2025-amazon-sustainability-report.pdf) *(supplementary context: [2025 Sustainability Report: AWS Summary](https://sustainability.aboutamazon.com/reports))*
 - **Google**: [Google 2026 Environmental Report (PDF)](https://sustainability.google/files/google-2026-environmental-report.pdf)
 - **Microsoft**: [Microsoft 2026 Environmental Sustainability Report (PDF)](https://cdn-dynmedia-1.microsoft.com/is/content/microsoftcorp/microsoft/msc/documents/presentations/CSR/2026-Microsoft-Environmental-Sustainability-Report-PDF.pdf) *(supplementary context: [2026 Environmental Data Fact Sheet (PDF)](https://cdn-dynmedia-1.microsoft.com/is/content/microsoftcorp/microsoft/msc/documents/presentations/CSR/2026-Microsoft-Environmental-Data-Fact-Sheet-PDF.pdf))*
 
-To ensure balanced cross-provider comparability while controlling OCR and LLM costs, we audited **29 curated pages** across 4 comparable core themes (combining narrative strategy pages with quantitative data tables):
+To ensure balanced cross-provider comparability while controlling OCR and LLM costs, I audited **29 curated pages** across 4 comparable core themes (combining narrative strategy pages with quantitative data tables):
 
 | Section / Theme | Amazon (AWS) — 9 pages | Google — 11 pages | Microsoft — 9 pages |
 |:---|:---|:---|:---|
@@ -31,15 +30,17 @@ To ensure balanced cross-provider comparability while controlling OCR and LLM co
 | **Water Stewardship & Circularity** | pp. 15, 19 | pp. 35, 40, 96 | pp. 24, 26 |
 
 ## Method
-Our Streamlit app (`streamlit_app.py`) runs a four-service AWS pipeline in `eu-west-1` with live call-level observability (service, operation, Request ID, latency, and estimated cost) in the **Under the Hood** panel:
+The Streamlit app (`streamlit_app.py`) runs a four-service AWS pipeline in `eu-west-1` with live call-level observability (service, operation, Request ID, latency, and estimated cost) in the **Under the Hood** panel. While this study evaluates Amazon, Google, and Microsoft, the app also accepts any preset or custom cloud provider (with dynamic chart color mapping and provider-agnostic Bedrock synthesis) so additional sustainability reports can be audited directly alongside the saved results:
 
-1. **Two-Stage Page Selection (`eu.amazon.nova-micro-v1:0` + Human-in-the-Loop Verification):** An initial keyword-only prototype was misled by recurring navigation bars and dense endnotes. We upgraded the app to strip repeating headers/footers and endnotes locally ($0), send a clean Table of Contents + page digest to **Amazon Bedrock (`eu.amazon.nova-micro-v1:0`)** to propose candidate pages, and verify/adjust those pages in the UI before OCR. This human-in-the-loop check caught small-model routing errors (e.g., substituting Google's EY-assured tables on pp. 90 & 96 and Microsoft's datacenter PUE/WUE pages on pp. 22–26).
+1. **Two-Stage Page Selection (`eu.amazon.nova-micro-v1:0` + Human-in-the-Loop Verification):** An initial keyword-only prototype was misled by recurring navigation bars and dense endnotes. I upgraded the app to strip repeating headers/footers and endnotes locally ($0), send a clean Table of Contents + page digest to **Amazon Bedrock (`eu.amazon.nova-micro-v1:0`)** to propose candidate pages, and verify/adjust those pages in the UI before OCR. This human-in-the-loop check caught small-model routing errors (e.g., substituting Google's EY-assured tables on pp. 90 & 96 and Microsoft's datacenter PUE/WUE pages on pp. 22–26).
 2. **Amazon Textract (`detect_document_text`):** Renders each verified PDF page to PNG/JPEG bytes and extracts machine-readable text (29 pages total).
 3. **Amazon Comprehend (`detect_sentiment`, `detect_entities`, `detect_key_phrases`):** Samples balanced text evenly across all pages in each section (within Comprehend's 5,000-byte synchronous limit) to measure **communication framing** (% positive vs. neutral tone) and **Quantitative Entity Density** (`QUANTITY` + `DATE` entities per 1,000 words) as an objective proxy for measurability.
 4. **Amazon Bedrock (`converse` with `eu.amazon.nova-lite-v1:0`):** Evaluates each section against a standardized 6-dimension Environmental Disclosure Rubric (0–3 scale) in strict JSON, extracting commitments, cited evidence, and disclosure gaps, followed by a cross-provider comparative synthesis.
-5. **Amazon S3 (`put_object`, `list_buckets`, `list_objects_v2`, `get_object`):** Persists the 12 structured JSON audit outputs in `s3://azhuzhan-research/hw4-sustainability/` so saved analyses can be reloaded live on Streamlit Community Cloud.
+5. **Amazon S3 (`put_object`, `list_buckets`, `list_objects_v2`, `get_object`):** Persists the 12 structured JSON audit outputs in `s3://azhuzhan-research/hw4-sustainability/` so saved analyses—along with the saved run's call log (`aws_call_log.csv`)—can be reloaded live on Streamlit Community Cloud and inspected next to live session calls.
 
-**Aggregation Design:** In [`generate_charts.py`](generate_charts.py) (reading [`data/analysis_results.json`](data/analysis_results.json)), we separate rubric aggregation into two honest measures so unrelated chapters do not dilute scores with zeros:
+**Rubric Scale (0–3) & Key Metrics:** Each section is scored on a 4-point ordinal scale rather than a 0–100 score to keep LLM grading consistent across clear evidence tiers: **0** = not mentioned; **1** = high-level ambition without numbers; **2** = quantitative metric or target with partial scope or missing baseline; **3** = specific metrics, baseline/target years, and concrete progress evidence. Key terms used below include **Scope 1/2/3** (direct, purchased-electricity, and value-chain emissions), **PUE** (Power Usage Effectiveness — total facility energy divided by IT energy; closer to `1.0` is better), **WUE** (Water Usage Effectiveness — liters of cooling water per kWh of IT power; lower is better), **CFE** (Carbon-Free Energy), **Positive Tone (%)** (Comprehend's estimate of promotional vs. neutral wording), and **Quant. Entities / 1K Words** (`QUANTITY` + `DATE` mentions per 1,000 words).
+
+**Aggregation Design:** In [`generate_charts.py`](generate_charts.py) (reading [`data/analysis_results.json`](data/analysis_results.json)), rubric aggregation is split into two measures so unrelated chapters do not pull topic scores down with zeros:
 - **Topic-Specific Disclosure Completeness** (*Scope 1/2/3 Emissions*, *AI & Data Center Energy/PUE*, *Water & Stress*, *Hardware Circularity*): **Maximum score** achieved across the provider's report.
 - **Cross-Cutting Accountability** (*Commitment Measurability*, *Progress Evidence & Candor*): **Mean score** across all 4 sections.
 
@@ -85,12 +86,12 @@ On communication style and accountability, all three hyperscalers back their 203
 
 ## Costs
 
-All AWS API calls ran in `eu-west-1` and were tracked automatically in the app's **Under the Hood** panel (final production run exported to [`data/aws_call_log.csv`](data/aws_call_log.csv)). Costs below cover **both** our final 29-page curated audit (93 successful calls) **and** our earlier 12-page prototype run (74 calls) plus initial setup/testing:
+All AWS API calls ran in `eu-west-1` and were tracked automatically in the app's **Under the Hood** panel (final production run exported to [`data/aws_call_log.csv`](data/aws_call_log.csv)). Costs below cover **both** the final 29-page curated audit (93 successful calls) **and** an earlier 12-page prototype run (74 calls) plus initial setup and live S3 reload testing:
 
 - **Amazon Comprehend** (72 total calls — 36 final run @ $0.1728 + 36 prototype run @ $0.1551 across `detect_sentiment`, `detect_entities`, and `detect_key_phrases`): **$0.3279**
 - **Amazon Textract** (41 total pages — 29 final run @ $0.0435 + 12 prototype run @ $0.0180 via `detect_document_text` @ $0.0015/page): **$0.0615**
 - **Amazon Bedrock** (29 total `converse` calls — 16 final run [3 `nova-micro` page-routing calls + 12 `nova-lite` rubric audits + 1 synthesis] @ $0.0040 + 13 prototype run @ $0.0025): **$0.0066**
-- **Amazon S3** (25 total calls — 12 final run `put_object` @ $0.0001 + 13 prototype run `list_buckets`/`put_object`/`get_object` @ $0.0001 + <1 MB storage): **$0.0001**
+- **Amazon S3** (25+ total calls — 12 final run `put_object` @ $0.0001 + prototype and live reload `list_buckets`/`put_object`/`list_objects_v2`/`get_object` calls @ $0.0001 + <1 MB storage): **$0.0001**
 - **Initial Setup & Connectivity Testing Buffer** (login checks, IAM/S3 verification, error-handling tests): **~$0.0500**
 - **Final Production Run Cost (`data/aws_call_log.csv`, 93 calls):** **$0.2204**
 - **Total Estimated Cumulative AWS Spend (Development + All Runs, 167+ calls):** **~$0.45** *(well under the $5.00 budget)*

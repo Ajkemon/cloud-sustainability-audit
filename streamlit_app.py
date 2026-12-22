@@ -13,12 +13,13 @@ import pandas as pd
 import pypdfium2 as pdfium
 import streamlit as st
 from botocore.exceptions import ClientError
+from collections import Counter
 
 # ---------------------------------------------------------------------------
-# 1. PAGE CONFIG & MANDATORY LOGIN GATE (B1: st.stop() before anything else)
+# 1. PAGE CONFIG & MANDATORY LOGIN GATE 
 # ---------------------------------------------------------------------------
 st.set_page_config(
-    page_title="Cloud Sustainability Disclosure Auditor",
+    page_title="Cloud Sustainability Analysis",
     page_icon="🌿",
     layout="wide",
 )
@@ -38,8 +39,8 @@ def require_login() -> None:
     if st.session_state.get("authenticated", False):
         return
 
-    st.title("🔐 Cloud Sustainability Disclosure Auditor")
-    st.caption("Sign in to access the AWS-powered environmental report analysis tool.")
+    st.title("Cloud Sustainability Analysis")
+    st.caption("Log in to analyze the sustainability reports.")
 
     with st.form("login_form"):
         username = st.text_input("Username")
@@ -61,7 +62,7 @@ def require_login() -> None:
 require_login()
 
 # ---------------------------------------------------------------------------
-# 2. CONSTANTS, THEME KEYWORDS & AWS PRICING TABLE (C2, C5)
+# 2. CONSTANTS, THEME KEYWORDS & AWS PRICING TABLE 
 # ---------------------------------------------------------------------------
 AWS_REGION = "eu-west-1"
 
@@ -95,38 +96,13 @@ PRICE_TABLE = {
     },
 }
 
-SECTION_THEMES = {
-    "Executive Summary & Goals": [
-        "executive summary", "at a glance", "highlights", "net-zero", "net zero",
-        "carbon negative", "water positive", "zero waste", "our goals", "targets",
-        "2030", "2040", "progress", "commitment", "climate pledge",
-    ],
-    "Carbon Footprint (Scope 1/2/3)": [
-        "scope 1", "scope 2", "scope 3", "market-based", "location-based",
-        "co2e", "mtco2", "tco2", "greenhouse gas", "ghg", "carbon footprint",
-        "total emissions", "value chain", "emissions",
-    ],
-    "Data Center Energy, PUE & AI": [
-        "pue", "power usage effectiveness", "data center", "data centers",
-        "carbon-free energy", "renewable energy", "clean energy", "electricity",
-        "artificial intelligence", "ai workload", "ai infrastructure", "grid",
-        "mwh", "gwh", "twh", "megawatt", "gigawatt",
-    ],
-    "Water Stewardship & Circularity": [
-        "water", "wue", "water usage effectiveness", "water positive",
-        "replenish", "watershed", "water-stressed", "circular", "circularity",
-        "e-waste", "zero waste", "hardware", "reuse", "recycl",
-    ],
-}
+SECTION_THEMES = [
+    "Executive Summary & Goals",
+    "Carbon Footprint (Scope 1/2/3)",
+    "Data Center Energy, PUE & AI",
+    "Water Stewardship & Circularity",
+]
 
-METRIC_RE = re.compile(
-    r"\b\d+(?:\.\d+)?%|\b20[2-5]\d\b|\b(?:mtco2e?|tco2e?|co2e|mwh|gwh|twh|pue|wue|gallons?|liters?|metric tons?)\b",
-    re.IGNORECASE,
-)
-SKIP_HEADER_RE = re.compile(
-    r"table of contents|glossary|forward-looking statements|independent assurance|appendix",
-    re.IGNORECASE,
-)
 
 RUBRIC_DIMENSIONS = [
     ("emissions_transparency", "Scope 1/2/3 Emissions Transparency"),
@@ -138,7 +114,7 @@ RUBRIC_DIMENSIONS = [
 ]
 
 # ---------------------------------------------------------------------------
-# 3. SESSION STATE & AWS CLIENTS (B2: no keys in code)
+# 3. SESSION STATE & AWS CLIENTS 
 # ---------------------------------------------------------------------------
 if "aws_logs" not in st.session_state:
     st.session_state["aws_logs"] = []
@@ -146,6 +122,8 @@ if "analysis_records" not in st.session_state:
     st.session_state["analysis_records"] = []
 if "synthesis_text" not in st.session_state:
     st.session_state["synthesis_text"] = ""
+if "saved_aws_logs" not in st.session_state:
+    st.session_state["saved_aws_logs"] = []
 
 
 @st.cache_resource
@@ -228,8 +206,6 @@ def truncate_utf8(text: str, max_bytes: int = 4800) -> str:
     return encoded[:max_bytes].decode("utf-8", errors="ignore")
 
 
-from collections import Counter
-
 ENDNOTE_START_RE = re.compile(
     r"^(?:endnotes|disclaimer|forward-looking statements|certifications and recognitions)\b",
     re.IGNORECASE,
@@ -267,7 +243,7 @@ def build_clean_pdf_index(pdf_bytes: bytes) -> tuple[str, str, int]:
 
     for pnum, lines in raw_pages:
         clean_lines = [ln for ln in lines if ln not in boilerplate]
-        if pnum in (2, 3):
+        if pnum in (2, 3, 4):
             toc_chunks.append(f"[Page {pnum}]\n" + "\n".join(clean_lines[:50]))
 
         if not clean_lines or len(" ".join(clean_lines).split()) < 45:
@@ -537,11 +513,13 @@ def run_bedrock_synthesis(records: list[dict], model_id: str) -> str | None:
         }
         for r in records
     ]
+    providers_in_data = sorted({r["provider"] for r in records})
+    providers_str = ", ".join(providers_in_data)
     prompt = f"""You are writing the analytical findings for a research study on:
 Main Question: How consistently and comprehensively do major cloud providers disclose the environmental impacts of their infrastructure?
 Supporting Question: How do they communicate their environmental sustainability commitments, how measurable are these commitments, and what evidence do they provide about their progress?
 
-Based strictly on the structured AWS Comprehend and Bedrock audit data below, write a crisp 3-paragraph comparative synthesis contrasting Amazon, Google, and Microsoft on:
+Based strictly on the structured AWS Comprehend and Bedrock audit data below, write a crisp 3-paragraph comparative synthesis contrasting {providers_str} on:
 1. Consistency and comprehensiveness of infrastructure impact disclosure
 2. Communication tone vs. quantitative measurability
 3. Progress evidence, AI-driven emissions candor, and disclosure gaps
@@ -581,9 +559,16 @@ def process_single_section(
     bedrock_result = run_bedrock_rubric_audit(provider, section_topic, extracted_text, model_id)
     if not bedrock_result:
         return None
+    
+    provider_slug = (
+        "amazon"
+        if provider == "Amazon (AWS)"
+        else re.sub(r"[^a-z0-9]+", "_", provider.lower()).strip("_")
+    )
+    section_slug = re.sub(r"[^a-z0-9]+", "_", section_topic.lower()).strip("_")
 
     record = {
-        "id": f"{provider.split()[0].lower()}_{re.sub(r'[^a-z0-9]+', '_', section_topic.lower()).strip('_')}",
+        "id": f"{provider_slug}_{section_slug}",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "provider": provider,
         "section": section_topic,
@@ -624,6 +609,8 @@ with st.sidebar:
 
     st.divider()
     st.subheader("Amazon S3 Storage")
+    DEFAULT_BUCKET = "azhuzhan-research"  
+
     if st.button("List my S3 buckets"):
         b_resp = logged_aws_call(
             service="s3",
@@ -635,11 +622,24 @@ with st.sidebar:
             st.session_state["buckets"] = [b["Name"] for b in b_resp.get("Buckets", [])]
 
     bucket_options = st.session_state.get("buckets", [])
-    s3_bucket = st.text_input(
-        "Target S3 Bucket Name",
-        value=bucket_options[0] if bucket_options else "",
-        placeholder="e.g., ceu-hw4-sustainability-yourname",
-    )
+    if bucket_options:
+        default_idx = (
+            bucket_options.index(DEFAULT_BUCKET)
+            if DEFAULT_BUCKET in bucket_options
+            else 0
+        )
+        s3_bucket = st.selectbox(
+            f"Target S3 Bucket ({len(bucket_options)} in account)",
+            options=bucket_options,
+            index=default_idx,
+        )
+    else:
+        s3_bucket = st.text_input(
+            "Target S3 Bucket Name",
+            value=DEFAULT_BUCKET,
+            placeholder="e.g., azhuzhan-research",
+        )
+
     s3_prefix = st.text_input("S3 Key Prefix", value="hw4-sustainability/")
 
     if s3_bucket and st.button("Load saved results from S3"):
@@ -652,13 +652,10 @@ with st.sidebar:
             Prefix=s3_prefix,
         )
         if list_resp:
-            keys = [
-                obj["Key"]
-                for obj in list_resp.get("Contents", [])
-                if obj["Key"].endswith(".json")
-            ]
+            all_keys = [obj["Key"] for obj in list_resp.get("Contents", [])]
+            json_keys = [k for k in all_keys if k.endswith(".json")]
             loaded = []
-            for k in keys:
+            for k in json_keys:
                 obj_resp = logged_aws_call(
                     service="s3",
                     operation="get_object",
@@ -669,9 +666,31 @@ with st.sidebar:
                 )
                 if obj_resp:
                     loaded.append(json.loads(obj_resp["Body"].read().decode("utf-8")))
+
+            # Also load the audit run's AWS call log (from S3 if present, else repo data/)
+            log_csv_key = next((k for k in all_keys if k.endswith("aws_call_log.csv")), None)
+            if log_csv_key:
+                log_resp = logged_aws_call(
+                    service="s3",
+                    operation="get_object",
+                    fn=clients["s3"].get_object,
+                    cost_fn=lambda _r, _kw: PRICE_TABLE["s3"]["get_per_1k"] / 1000.0,
+                    Bucket=s3_bucket,
+                    Key=log_csv_key,
+                )
+                if log_resp:
+                    saved_df = pd.read_csv(io.BytesIO(log_resp["Body"].read()))
+                    st.session_state["saved_aws_logs"] = saved_df.to_dict(orient="records")
+            elif os.path.exists("data/aws_call_log.csv"):
+                saved_df = pd.read_csv("data/aws_call_log.csv")
+                st.session_state["saved_aws_logs"] = saved_df.to_dict(orient="records")
+
             if loaded:
                 st.session_state["analysis_records"] = loaded
-                st.success(f"Loaded {len(loaded)} analysis records from S3.")
+                st.success(
+                    f"Loaded {len(loaded)} analysis records from S3 "
+                    f"(plus {len(st.session_state['saved_aws_logs'])} logged AWS calls from the saved run)."
+                )
             else:
                 st.info("No JSON analysis files found under that prefix.")
 
@@ -683,7 +702,7 @@ with st.sidebar:
 # ---------------------------------------------------------------------------
 # 6. MAIN INTERFACE
 # ---------------------------------------------------------------------------
-st.title("🌿 Cloud Provider Environmental Disclosure Auditor")
+st.title("🌿 Comparing Cloud Providers' Environmental Reports")
 st.markdown(
     "**Research Question:** *How consistently and comprehensively do major cloud providers "
     "disclose the environmental impacts of their infrastructure?*  \n"
@@ -693,12 +712,28 @@ st.markdown(
 )
 
 tab_analyze, tab_compare, tab_hood = st.tabs(
-    ["📄 1. Extract & Analyze Report Pages", "📊 2. Cross-Provider Comparison", "🔧 3. Under the Hood (AWS Logs)"]
+    ["📄 1. Extract & Analyze Report Pages", "📊 2. Cross-Provider Comparison", "🔧 3. Under the Hood "]
 )
 
 # ---- TAB 1: INGEST & ANALYZE ----
 with tab_analyze:
-    provider = st.selectbox("1. Select Cloud Provider", ["Amazon (AWS)", "Google", "Microsoft"])
+    DEFAULT_PROVIDERS = [
+        "Amazon (AWS)",
+        "Google",
+        "Microsoft",
+        "Oracle Cloud",
+        "IBM Cloud",
+        "Alibaba Cloud",
+        "DigitalOcean",
+        "Cloudflare",
+    ]
+    provider = st.selectbox(
+        "1. Select or Type a Cloud Provider",
+        options=DEFAULT_PROVIDERS,
+        accept_new_options=True,
+        placeholder="Choose a provider or type a new one...",
+    )
+    provider = (provider or "").strip()
 
     uploaded_pdf = st.file_uploader(
         "2. Upload Provider Sustainability Report PDF",
@@ -711,16 +746,15 @@ with tab_analyze:
         disabled=not bool(s3_bucket),
     )
 
-    # --- REPLACED FAST MODE BLOCK STARTS HERE ---
-    st.markdown("### 🧭 Automated 2-Stage Pipeline: TOC-Guided Bedrock Router + Human Review")
+    # --- FAST MODE BLOCK STARTS HERE ---
+    st.markdown("### Two-Step Analysis: Bedrock Page Selection & Manual Review")
     st.caption(
-        "Stage 1 strips repeating navigation headers and endnotes locally ($0), then uses Bedrock Nova Micro (~$0.0002) "
-        "to propose the 2 best pages (narrative + data table) per theme. Review or edit below before running Textract/Comprehend/Bedrock."
+        "Step A removes boilerplate headers and endnotes locally ($0) and asks Bedrock Nova Micro (~$0.0002) to recommend two pages per theme (narrative + metrics table). Step B lets you verify or edit those pages before sending them through Textract, Comprehend, and Bedrock."
     )
 
     if st.button(
         f"🧭 Step A: Auto-Detect Best 2 Pages/Theme for {provider}",
-        disabled=uploaded_pdf is None,
+        disabled=(uploaded_pdf is None or not provider),
     ):
         with st.spinner("Stripping repeating headers & routing pages with Bedrock Nova Micro..."):
             routed = bedrock_route_pages_for_pdf(provider, uploaded_pdf.getvalue())
@@ -751,7 +785,7 @@ with tab_analyze:
         if st.button(
             f"🚀 Step B: Run Full 4-Section Audit for {provider}",
             type="primary",
-            disabled=uploaded_pdf is None,
+            disabled=(uploaded_pdf is None or not provider),
         ):
             pdf_bytes = uploaded_pdf.getvalue()
             progress = st.progress(0, text="Starting 4-section AWS pipeline...")
@@ -814,13 +848,13 @@ with tab_analyze:
                     for r in completed
                 ]
                 st.dataframe(pd.DataFrame(summary_rows), use_container_width=True)
-    # --- REPLACED FAST MODE BLOCK ENDS HERE ---
+    # --- FAST MODE BLOCK ENDS HERE ---
 
     st.divider()
     with st.expander("🛠️ Manual Mode: Run a Single Specific Page or Pasted Text"):
         col1, col2 = st.columns(2)
         with col1:
-            section_topic = st.selectbox("Report Section / Theme", list(SECTION_THEMES.keys()))
+            section_topic = st.selectbox("Report Section / Theme", SECTION_THEMES)
         with col2:
             page_numbers_str = st.text_input(
                 "PDF Page(s) to Extract (1-indexed, comma-separated)",
@@ -876,7 +910,51 @@ with tab_analyze:
                     st.json(rec["bedrock"])
 
 # ---- TAB 2: CROSS-PROVIDER COMPARISON ----
+KNOWN_PROVIDER_COLORS = {
+    "Amazon (AWS)": "#FF9900",
+    "Google": "#4285F4",
+    "Microsoft": "#107C10",
+    "Oracle Cloud": "#C74634",
+    "IBM Cloud": "#0F62FE",
+    "Alibaba Cloud": "#FF6A00",
+    "DigitalOcean": "#0080FF",
+    "Cloudflare": "#F38020",
+}
+EXTRA_PALETTE = ["#7B2CBF", "#0096C7", "#2A9D8F", "#E63946", "#8D99AE", "#F4A261"]
+
 with tab_compare:
+    with st.expander("How to read the scores, metrics, and terms", expanded=False):
+        st.markdown(
+"""
+**What the 0–3 Disclosure Scores Mean**
+
+Each report section is graded by Amazon Bedrock on a **0–3 ordinal scale**. I use 0–3 instead of a 1–100 scale because sustainability disclosures are easiest to compare reliably across clear evidence tiers rather than arbitrary point differences:
+
+| Score | Level | What it means in plain English |
+| :---: | :--- | :--- |
+| **0** | **Absent** | The topic is not mentioned in the section. |
+| **1** | **Aspirational** | Broad goals or promises only, with no concrete numbers or baselines. |
+| **2** | **Partial** | Includes specific metrics or targets, but misses a baseline year, full scope, or verification context. |
+| **3** | **Comprehensive** | Gives concrete numbers, baselines or target years, and clear evidence of progress (including challenges or increases). |
+
+---
+
+**Why Some Scores Use Max and Others Use Mean**
+- **Topic scores (Scope 1/2/3, Energy/PUE, Water, Circularity) use the Maximum:** A carbon chapter should not lose points just because it does not talk about water. Taking the highest score achieved across the report measures each provider's best actual disclosure on that topic.
+- **Accountability scores (Commitment Measurability, Progress Evidence & Candor) use the Mean:** Every section reveals how clearly a company states targets and backs them with evidence, so averaging across all four sections reflects overall consistency.
+
+---
+
+**App Metrics & Sustainability Terms**
+- **Positive Tone (%) — Amazon Comprehend:** Estimates how upbeat or promotional the wording is (not whether environmental performance is good or bad). Lower values mean more neutral, matter-of-fact reporting.
+- **Quant Density (per 1,000 words) — Amazon Comprehend:** Counts how many numbers, percentages, units (`QUANTITY`), and years/deadlines (`DATE`) appear per 1,000 words. Higher density indicates more specific, measurable reporting.
+- **Scope 1 / 2 / 3 Emissions:** **Scope 1** = direct emissions (e.g., backup generators, delivery fleets); **Scope 2** = indirect emissions from purchased electricity; **Scope 3** = value-chain emissions (e.g., manufacturing servers, building data centers, shipping).
+- **PUE (Power Usage Effectiveness):** Total data-center energy divided by IT computing energy. `1.0` is the theoretical ideal (zero cooling/overhead waste); **lower is better**.
+- **WUE (Water Usage Effectiveness):** Liters of cooling water used per kilowatt-hour (kWh) of IT power; **lower is better**.
+- **CFE (Carbon-Free Energy):** Clean electricity matched on the local grid. *100% annual renewable match* balances totals over a full year, while *24/7 CFE* aims to match clean power every hour on the same local grid.
+- **Hardware Circularity:** Reusing, refurbishing, and recycling decommissioned servers, batteries, and data-center components instead of sending them to landfill.
+"""
+        )
     records = st.session_state["analysis_records"]
     if not records:
         st.info("Analyze at least one report (or load saved results from S3) to view comparisons.")
@@ -900,29 +978,191 @@ with tab_compare:
             rows.append(row)
 
         df = pd.DataFrame(rows)
-        st.subheader("Structured Audit Results Table")
-        st.dataframe(df, use_container_width=True)
+        providers_present = sorted(df["Provider"].unique().tolist())
+        extra_iter = iter(EXTRA_PALETTE)
+        color_range = [
+            KNOWN_PROVIDER_COLORS.get(p) or next(extra_iter, "#6C757D")
+            for p in providers_present
+        ]
+        PROVIDER_COLORS = alt.Scale(domain=providers_present, range=color_range)
 
-        dim_labels = [label for _, label in RUBRIC_DIMENSIONS]
-        melted = (
-            df.groupby("Provider")[dim_labels]
-            .mean()
-            .reset_index()
-            .melt(id_vars="Provider", var_name="Dimension", value_name="Avg Score (0-3)")
+        # --- 1. MAIN CHART: UN-CROWDED 2-LINE LABELS + HONEST MAX/MEAN AGGREGATION ---
+        st.subheader("Environmental Disclosure Scores by Provider (0–3 Rubric)")
+        st.caption(
+            "Topic scores show the highest rating each provider reaches in its report so unrelated chapters don't pull the score down; measurability and evidence scores are averaged across analyzed sections."
         )
-        chart = (
+
+        topic_labels = [label for _, label in RUBRIC_DIMENSIONS[:4]]
+        cross_labels = [label for _, label in RUBRIC_DIMENSIONS[4:]]
+        agg_df = pd.concat(
+            [df.groupby("Provider")[topic_labels].max(), df.groupby("Provider")[cross_labels].mean()],
+            axis=1,
+        ).reset_index()
+
+        short_wrapped = {
+            "Scope 1/2/3 Emissions Transparency": "Scope 1/2/3|Emissions (Max)",
+            "AI & Data Center Energy / PUE Disclosure": "AI & Data Center|Energy/PUE (Max)",
+            "Water Usage & Water-Stress Disclosure": "Water & Stress|Disclosure (Max)",
+            "Hardware Circularity & E-Waste Disclosure": "Hardware|Circularity (Max)",
+            "Commitment Measurability (Baselines & Targets)": "Commitment|Measurability (Mean)",
+            "Evidence of Progress & Candor on Setbacks": "Progress Evidence|& Candor (Mean)",
+        }
+        wrapped_order = [short_wrapped[label] for _, label in RUBRIC_DIMENSIONS]
+
+        melted = agg_df.melt(
+            id_vars="Provider", var_name="Dimension", value_name="Score (0-3)"
+        )
+        melted["WrappedLabel"] = melted["Dimension"].map(short_wrapped)
+
+        main_chart = (
             alt.Chart(melted)
-            .mark_bar()
+            .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
             .encode(
-                x=alt.X("Dimension:N", sort=dim_labels, axis=alt.Axis(labelAngle=-25)),
-                y=alt.Y("Avg Score (0-3):Q", scale=alt.Scale(domain=[0, 3])),
-                color="Provider:N",
-                xOffset="Provider:N",
-                tooltip=["Provider", "Dimension", alt.Tooltip("Avg Score (0-3):Q", format=".2f")],
+                x=alt.X(
+                    "WrappedLabel:N",
+                    sort=wrapped_order,
+                    title=None,
+                    axis=alt.Axis(
+                        labelAngle=0,
+                        labelLimit=240,
+                        labelPadding=10,
+                        labelExpr="split(datum.label, '|')",
+                    ),
+                ),
+                y=alt.Y("Score (0-3):Q", scale=alt.Scale(domain=[0, 3.1]), title="Rubric Score (0–3)"),
+                color=alt.Color(
+                    "Provider:N",
+                    scale=PROVIDER_COLORS,
+                    legend=alt.Legend(orient="top", title=None),
+                ),
+                xOffset=alt.XOffset("Provider:N"),
+                tooltip=[
+                    "Provider",
+                    "Dimension",
+                    alt.Tooltip("Score (0-3):Q", format=".2f"),
+                ],
             )
-            .properties(height=360, title="Average Disclosure Rubric Score by Provider")
+            .properties(height=390)
+            .configure_view(strokeWidth=0)
         )
-        st.altair_chart(chart, use_container_width=True)
+        st.altair_chart(main_chart, use_container_width=True)
+
+        # --- 2. SECTION DROPDOWN: 100% LIVE AWS DRILLDOWN ---
+        st.divider()
+        st.subheader("🔎 Explore by Report Section (Live AWS Outputs)")
+
+        available_sections = [s for s in SECTION_THEMES if s in df["Section"].values]
+        selected_section = st.selectbox(
+            "Select a Report Section to Compare Across Providers",
+            available_sections or SECTION_THEMES,
+            key="compare_section_dropdown",
+        )
+
+        sec_df = df[df["Section"] == selected_section]
+        if not sec_df.empty:
+            c_left, c_right = st.columns(2)
+
+            with c_left:
+                tone_chart = (
+                    alt.Chart(sec_df)
+                    .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+                    .encode(
+                        x=alt.X("Provider:N", title=None, axis=alt.Axis(labelAngle=0)),
+                        y=alt.Y("Positive (%):Q", scale=alt.Scale(domain=[0, 100]), title="Positive Sentiment (%)"),
+                        color=alt.Color("Provider:N", scale=PROVIDER_COLORS, legend=None),
+                        tooltip=["Provider", "Sentiment", "Positive (%)", "Neutral (%)"],
+                    )
+                    .properties(height=280, title="Communication Tone (Amazon Comprehend)")
+                )
+                st.altair_chart(tone_chart, use_container_width=True)
+
+            with c_right:
+                quant_chart = (
+                    alt.Chart(sec_df)
+                    .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+                    .encode(
+                        x=alt.X("Provider:N", title=None, axis=alt.Axis(labelAngle=0)),
+                        y=alt.Y("Quant Density (/1K words):Q", title="QUANTITY + DATE Entities / 1K Words"),
+                        color=alt.Color("Provider:N", scale=PROVIDER_COLORS, legend=None),
+                        tooltip=[
+                            "Provider",
+                            "Quant Density (/1K words)",
+                            "Quantity Entities",
+                            "Date Entities",
+                        ],
+                    )
+                    .properties(height=280, title="Quantitative Specificity (Amazon Comprehend)")
+                )
+                st.altair_chart(quant_chart, use_container_width=True)
+
+            # Section-specific Bedrock Rubric Profile (line chart across the 6 rubric dimensions)
+            sec_dim_labels = [label for _, label in RUBRIC_DIMENSIONS]
+            sec_melted = sec_df.melt(
+                id_vars="Provider",
+                value_vars=sec_dim_labels,
+                var_name="Dimension",
+                value_name="Score (0-3)",
+            )
+            sec_melted["WrappedLabel"] = (sec_melted["Dimension"].map(short_wrapped).str.replace(" (Max)", "", regex=False).str.replace(" (Mean)", "", regex=False))
+            sec_order = [lbl.replace(" (Max)", "").replace(" (Mean)", "") for lbl in wrapped_order]
+            sec_profile = (
+                alt.Chart(sec_melted)
+                .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+                .encode(
+                    x=alt.X(
+                        "WrappedLabel:N",
+                        sort=sec_order,
+                        title=None,
+                        axis=alt.Axis(
+                            labelAngle=0,
+                            labelLimit=240,
+                            labelPadding=10,
+                            labelExpr="split(datum.label, '|')",
+                        ),
+                    ),
+                    y=alt.Y("Score (0-3):Q", scale=alt.Scale(domain=[0, 3.1]), title="Section Rubric Score (0–3)"),
+                    color=alt.Color(
+                        "Provider:N",
+                        scale=PROVIDER_COLORS,
+                        legend=alt.Legend(orient="top", title=None),
+                    ),
+                    xOffset=alt.XOffset("Provider:N"),
+                    tooltip=["Provider", "Dimension", "Score (0-3)"],
+                )
+                .properties(height=310, title=f"Bedrock Rubric Scores — {selected_section}")
+                .configure_view(strokeWidth=0)
+            )
+            st.altair_chart(sec_profile, use_container_width=True)
+
+            # Side-by-side audited evidence & gaps cards (max 3 cards per row)
+            sec_records = [r for r in records if r["section"] == selected_section]
+            cols_per_row = min(3, len(sec_records))
+
+            for i in range(0, len(sec_records), 3):
+                row_records = sec_records[i : i + 3]
+                cols = st.columns(cols_per_row)
+                for col, rec in zip(cols, row_records):
+                    with col:
+                        with st.container(border=True):
+                            st.markdown(f"**{rec['provider']}** *(pp. {rec.get('pages', '—')})*")
+                            style = rec["bedrock"].get("communication_style", "")
+                            if style:
+                                st.caption(style)
+                            ev = rec["bedrock"].get("evidence_cited", [])
+                            gaps = rec["bedrock"].get("gaps_or_limitations", [])
+                            if ev:
+                                st.markdown("**Evidence cited (Bedrock):**")
+                                for item in ev[:3]:
+                                    st.markdown(f"- {item}")
+                            if gaps:
+                                st.markdown("**Gaps flagged (Bedrock):**")
+                                for g in gaps[:2]:
+                                    st.markdown(f"- {g}")
+
+        # --- 3. FULL AUDIT TABLE, SYNTHESIS & EXPORT ---
+        st.divider()
+        with st.expander("📋 View Full Structured Audit Table (All Sections)", expanded=False):
+            st.dataframe(df, use_container_width=True)
 
         col_btn1, col_btn2 = st.columns(2)
         with col_btn1:
@@ -943,40 +1183,91 @@ with tab_compare:
             st.subheader("Bedrock Comparative Synthesis")
             st.markdown(st.session_state["synthesis_text"])
 
-# ---- TAB 3: UNDER THE HOOD PANEL (C4, C5) ----
+# ---- TAB 3: UNDER THE HOOD PANEL ----
 with tab_hood:
-    st.subheader("🔧 Under the Hood — Live AWS API Call Log")
-    logs = st.session_state["aws_logs"]
-    if not logs:
-        st.info("No AWS calls made in this session yet.")
+    st.subheader("Under the Hood — AWS API Call Log")
+    live_logs = [{**row, "Source": "Live session"} for row in st.session_state["aws_logs"]]
+    saved_logs = [{**row, "Source": "Saved run"} for row in st.session_state["saved_aws_logs"]]
+
+    if not live_logs and not saved_logs:
+        st.info("No AWS calls logged yet. Run an analysis or load saved results from S3.")
     else:
-        log_df = pd.DataFrame(logs)
+        if saved_logs and live_logs:
+            view_mode = st.radio(
+                "Call log view",
+                ["All (Saved Run + Live Session)", "Live Session Only", "Saved Run Only"],
+                horizontal=True,
+            )
+            if view_mode == "Live Session Only":
+                logs_to_show = live_logs
+            elif view_mode == "Saved Run Only":
+                logs_to_show = saved_logs
+            else:
+                logs_to_show = saved_logs + live_logs
+        elif saved_logs:
+            logs_to_show = saved_logs
+        else:
+            logs_to_show = live_logs
+
+        log_df = pd.DataFrame(logs_to_show)
         ok_df = log_df[log_df["Status"] == "OK"]
-        total_cost = log_df["Est. Cost ($)"].sum()
+        total_cost = ok_df["Est. Cost ($)"].sum()
+        svc_ok_counts = ok_df.groupby("Service")["Operation"].count()
+        services_meeting_min = int((svc_ok_counts >= 5).sum())
 
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Total Successful Calls", f"{len(ok_df)} / 30 target")
-        m2.metric("Services Used", ok_df["Service"].nunique())
+        m1.metric("Successful Calls (target ≥ 30)", len(ok_df))
+        m2.metric("Services Meeting ≥ 5 Calls", f"{services_meeting_min} / {ok_df['Service'].nunique()}")
         m3.metric("Avg Latency", f"{ok_df['Latency (ms)'].mean():.0f} ms" if len(ok_df) else "—")
-        m4.metric("Est. Session Cost", f"${total_cost:.5f}")
+        m4.metric("Est. Cost", f"${total_cost:.5f}")
 
-        st.markdown("**Successful Calls per Service** (assignment target: ≥ 5 per service):")
+        if saved_logs and live_logs:
+            st.caption(
+                f"Includes {len(saved_logs)} calls from the saved audit run and "
+                f"{len(live_logs)} live AWS calls made in this session."
+            )
+
+        st.markdown("**Successful Calls per Service** (target: ≥ 5 calls per service)")
         svc_counts = (
             ok_df.groupby("Service")
             .agg(Calls=("Operation", "count"), Est_Cost_USD=("Est. Cost ($)", "sum"))
             .reset_index()
         )
-        st.dataframe(svc_counts, use_container_width=True)
-
-        st.markdown("**Every AWS Call (Service, Operation, Request ID, Latency, Estimated Cost):**")
+        svc_counts["Meets ≥ 5 Target"] = svc_counts["Calls"].apply(lambda c: "Yes" if c >= 5 else "No")
         st.dataframe(
-            log_df.style.format({"Est. Cost ($)": "${:.6f}", "Latency (ms)": "{:.1f}"}),
+            svc_counts.style.format({"Est_Cost_USD": "${:.6f}"}),
             use_container_width=True,
         )
 
-        st.download_button(
-            "⬇️ Download AWS Call Log CSV (for README ## Costs)",
-            data=log_df.to_csv(index=False),
-            file_name="aws_call_log.csv",
-            mime="text/csv",
+        st.markdown("**Call-Level Log (Source, Service, Operation, Request ID, Latency, Estimated Cost)**")
+        ordered_cols = [
+            c
+            for c in ["Source", "Time", "Service", "Operation", "Request ID", "Latency (ms)", "Est. Cost ($)", "Status"]
+            if c in log_df.columns
+        ]
+        st.dataframe(
+            log_df[ordered_cols].style.format({"Est. Cost ($)": "${:.6f}", "Latency (ms)": "{:.1f}"}),
+            use_container_width=True,
         )
+
+        c_dl, c_s3 = st.columns(2)
+        with c_dl:
+            st.download_button(
+                "Download AWS Call Log (CSV)",
+                data=log_df[ordered_cols].to_csv(index=False),
+                file_name="aws_call_log.csv",
+                mime="text/csv",
+            )
+        with c_s3:
+            if s3_bucket and st.button("Save Call Log to S3"):
+                logged_aws_call(
+                    service="s3",
+                    operation="put_object",
+                    fn=clients["s3"].put_object,
+                    cost_fn=lambda _r, _kw: PRICE_TABLE["s3"]["put_or_list_per_1k"] / 1000.0,
+                    Bucket=s3_bucket,
+                    Key=f"{s3_prefix.rstrip('/')}/aws_call_log.csv",
+                    Body=log_df.drop(columns=["Source"], errors="ignore").to_csv(index=False).encode("utf-8"),
+                    ContentType="text/csv",
+                )
+                st.success(f"Saved call log to `s3://{s3_bucket}/{s3_prefix.rstrip('/')}/aws_call_log.csv`.")
